@@ -155,7 +155,11 @@ export function registerCurrencySetting(): void {
   const choices: Record<string, string> = {
     [AUTO]: localize('COSMERE_ITEM_PILES.Settings.Currency.Auto'),
   };
-  for (const [id, currency] of Object.entries(registry)) choices[id] = localize(currency.label);
+  for (const [id, currency] of Object.entries(registry)) {
+    const label = localize(currency.label);
+    // Le système 3.1.2 déclare des libellés sans traduction : la clé s'afficherait telle quelle.
+    choices[id] = label === currency.label ? id.charAt(0).toUpperCase() + id.slice(1) : label;
+  }
 
   foundryGame().settings?.register(MODULE_ID, CURRENCY_SETTING, {
     name: 'COSMERE_ITEM_PILES.Settings.Currency.Name',
