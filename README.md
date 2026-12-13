@@ -15,7 +15,7 @@ Written from scratch for Cosmere RPG 3.x. Inspired by
 [ItemPiles for Cosmere RPG](https://github.com/boxfriend/ItemPiles-Cosmere-Rpg) by Boxfriend (MIT), which targets the
 2.x system. Use one or the other, not both.
 
-Work in progress. Planned for the first version (Foundry 13, system 3.x):
+Work in progress. The first version (Foundry 13, system 3.x), not yet tried in game, does this:
 
 - item piles accept only physical items (weapons, armor, equipment, loot), taken from the system rather than a fixed
   list;
@@ -29,9 +29,13 @@ Foundry 14 follows once the system supports it.
 
 ## Installation
 
-Not published yet. Once released, install it in Foundry from the manifest URL:
-`https://github.com/Duncan-Idaho/cosmere-item-piles/releases/latest/download/module.json`.
-Requires Item Piles (3.3.4 or later) and the Cosmere RPG system (3.0.0 or later).
+In Foundry, *Install Module*, then paste the manifest URL of the release you want:
+
+- pre-release `v0.1.0`: `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/download/v0.1.0/module.json`
+- latest stable release (none yet): `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/latest/download/module.json`
+
+Requires Item Piles (3.3.4 or later) and the Cosmere RPG system (3.0.0 or later). Pre-releases are not offered by
+Foundry's update check: install the next one from its own manifest URL.
 
 ## Development
 
