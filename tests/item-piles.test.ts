@@ -93,7 +93,9 @@ describe('intégration Item Piles', () => {
       ITEM_SIMILARITIES: ['name', 'type'],
       UNSTACKABLE_ITEM_TYPES: ['weapon', 'armor'],
       CURRENCIES: [],
+      SECONDARY_CURRENCIES: [],
     });
+    expect(data.ITEM_COST_TRANSFORMER({ system: { price: { value: 4 } } })).toBe(4);
   });
 
   it('s’enregistre par l’API publique avec la configuration tirée de `CONFIG`', () => {
@@ -104,6 +106,15 @@ describe('intégration Item Piles', () => {
     registerItemPilesIntegration();
 
     expect(addSystemIntegration).toHaveBeenCalledOnce();
-    expect(addSystemIntegration).toHaveBeenCalledWith(buildIntegration(dataModels()));
+    const { ITEM_COST_TRANSFORMER, ...data } = buildIntegration(dataModels());
+    expect(addSystemIntegration).toHaveBeenCalledWith({
+      ...data,
+      ITEM_COST_TRANSFORMER: expect.any(Function),
+    });
+    expect(ITEM_COST_TRANSFORMER).toBeTypeOf('function');
+  });
+
+  it('a une version supérieure à celle sans monnaies, pour qu’Item Piles réapplique ses défauts', () => {
+    expect(INTEGRATION_VERSION).toBe('1.1.0');
   });
 });

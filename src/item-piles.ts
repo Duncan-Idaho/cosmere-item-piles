@@ -1,9 +1,13 @@
 // Intégration du système Cosmere RPG 3.x à Item Piles, par son API publique
 // (`game.itempiles.API.addSystemIntegration`, `src/API/api.js` au tag 3.3.4).
 import { MODULE_ID } from './constants';
+import { buildCurrencies, makeCostTransformer, primaryBaseValue } from './currencies';
+import { readCurrencyContext, type CurrencyContext } from './currency-context';
 
 /** À augmenter à chaque changement de la configuration : Item Piles réapplique alors ses défauts. */
-export const INTEGRATION_VERSION = '1.0.0';
+export const INTEGRATION_VERSION = '1.1.0';
+
+const NO_CURRENCY: CurrencyContext = { registry: {}, index: [], currencyId: undefined };
 
 // Repli si la détection des types échoue : les types du système 3.1.2 (`ItemType`), physiques ou non.
 const FALLBACK_PHYSICAL_TYPES = ['weapon', 'armor', 'equipment', 'loot'];
@@ -48,7 +52,15 @@ function excludedTypes(dataModels: DataModels): string[] {
   );
 }
 
-export function buildIntegration(dataModels: DataModels = {}) {
+/**
+ * La configuration d'Item Piles. `getCurrencies` est relu à chaque prix calculé, pour suivre un
+ * changement du réglage de la monnaie sans recharger.
+ */
+export function buildIntegration(
+  dataModels: DataModels = {},
+  getCurrencies: () => CurrencyContext = () => NO_CURRENCY,
+) {
+  const { registry, index, currencyId } = getCurrencies();
   return {
     VERSION: INTEGRATION_VERSION,
     ACTOR_CLASS_TYPE: 'adversary',
@@ -61,7 +73,16 @@ export function buildIntegration(dataModels: DataModels = {}) {
     ITEM_FILTERS: [{ path: 'type', filters: excludedTypes(dataModels).join(',') }],
     ITEM_SIMILARITIES: ['name', 'type'],
     UNSTACKABLE_ITEM_TYPES: ['weapon', 'armor'],
-    CURRENCIES: [],
+    // Prix en monnaie principale d'Item Piles, calculé depuis `price.value` et ses dénominations.
+    ITEM_COST_TRANSFORMER: makeCostTransformer(
+      () => getCurrencies().registry,
+      () => {
+        const context = getCurrencies();
+        return primaryBaseValue(context.currencyId, context.registry, context.index);
+      },
+    ),
+    CURRENCIES: buildCurrencies(currencyId, registry, index),
+    SECONDARY_CURRENCIES: [],
   };
 }
 
@@ -71,5 +92,7 @@ interface ItemPilesGame {
 
 export function registerItemPilesIntegration(): void {
   const { API } = (game as unknown as ItemPilesGame).itempiles;
-  API.addSystemIntegration(buildIntegration(CONFIG.Item.dataModels as DataModels));
+  API.addSystemIntegration(
+    buildIntegration(CONFIG.Item.dataModels as DataModels, readCurrencyContext),
+  );
 }
