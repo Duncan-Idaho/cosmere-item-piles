@@ -1,5 +1,12 @@
 {
   "COSMERE_ITEM_PILES": {
-    "Title": "Cosmere Item Piles"
+    "Title": "Cosmere Item Piles",
+    "Settings": {
+      "Currency": {
+        "Name": "Monnaie",
+        "Hint": "Monnaie qu'Item Piles emploie pour les prix et les marchands. Automatique : la seule que propose le système, sinon celle des objets de monnaie les plus nombreux du monde. La changer remplace les monnaies des réglages d'Item Piles.",
+        "Auto": "Automatique"
+      }
+    }
   }
 }

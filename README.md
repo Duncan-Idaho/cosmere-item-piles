@@ -20,7 +20,9 @@ Work in progress. Planned for the first version (Foundry 13, system 3.x):
 - item piles accept only physical items (weapons, armor, equipment, loot), taken from the system rather than a fixed
   list;
 - prices and quantities read from the system's item data;
-- currencies taken from the system's currency registry (spheres for Stormlight, the right coins for Mistborn);
+- currencies taken from the system's currency registry (spheres for Stormlight, the right coins for Mistborn), with a
+  world setting for the GM when several are possible (automatic by default: the currency the world's money items
+  use most);
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.

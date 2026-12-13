@@ -1,5 +1,12 @@
 {
   "COSMERE_ITEM_PILES": {
-    "Title": "Cosmere Item Piles"
+    "Title": "Cosmere Item Piles",
+    "Settings": {
+      "Currency": {
+        "Name": "Currency",
+        "Hint": "Currency Item Piles uses for prices and merchants. Automatic: the only one the system offers, or else the one the world's money items use most. Changing it replaces the currencies in Item Piles' settings.",
+        "Auto": "Automatic"
+      }
+    }
   }
 }
