@@ -108,6 +108,19 @@ describe('monnaies dans Foundry', () => {
     );
   });
 
+  it('nomme une monnaie par son identifiant quand le système n’en traduit pas le libellé', () => {
+    const { register } = stubFoundry();
+    const translations: Record<string, string> = { 'SYSTEME.Monnaie.Spheres': 'Traduite' };
+    vi.stubGlobal('game', {
+      ...game,
+      i18n: { localize: (key: string) => translations[key] ?? key },
+    });
+    registerCurrencySetting();
+    expect(register.mock.calls[0]?.[2]).toMatchObject({
+      choices: { spheres: 'Traduite', boxings: 'Boxings' },
+    });
+  });
+
   it('cache le réglage quand le registre n’a qu’une monnaie', () => {
     const { register } = stubFoundry();
     vi.stubGlobal('CONFIG', { COSMERE: { currencies: { boxings: registry().boxings } } });
