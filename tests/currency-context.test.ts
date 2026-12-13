@@ -3,11 +3,17 @@ import {
   addIndexFields,
   applyCurrencies,
   countWorldMoney,
+  loadIndex,
+  syncCurrencies,
   readCurrencyContext,
   registerCurrencySetting,
 } from '../src/currency-context';
 import { buildCurrencies } from '../src/currencies';
-import { buildIntegration, registerItemPilesIntegration } from '../src/item-piles';
+import {
+  buildIntegration,
+  completeItemPilesIntegration,
+  registerItemPilesIntegration,
+} from '../src/item-piles';
 import { boxingsOnlyIndex, index, registry } from './fixtures/currencies';
 
 const money = (currency: string) => ({ system: { isMoney: true, price: { currency } } });
@@ -20,19 +26,31 @@ function stubFoundry({
   items = [] as object[],
   actors = [] as object[],
   isGM = true,
+  stored = [] as object[],
+  // Comme Foundry : avant `getIndex`, l'index n'a pas les champs demandés (`system`).
+  indexed = true,
 } = {}) {
   const settings = new Map<string, unknown>([['cosmere-item-piles.currency', setting]]);
   const API = {
     addSystemIntegration: vi.fn(),
+    CURRENCIES: stored,
     setCurrencies: vi.fn(async () => {}),
     setSecondaryCurrencies: vi.fn(async () => {}),
   };
   const register = vi.fn();
+  let current = indexed ? entries : entries.map((entry) => ({ ...entry, system: undefined }));
+  const pack = {
+    get index() {
+      return current;
+    },
+    getIndex: vi.fn(async () => (current = entries)),
+  };
+  vi.stubGlobal('fromUuid', async (uuid: string) => ({ toObject: () => ({ source: uuid }) }));
   vi.stubGlobal('CONFIG', { COSMERE: { currencies: registry() }, Item: { dataModels: {} } });
   vi.stubGlobal('game', {
     user: { isGM },
     i18n: { localize: (key: string) => `«${key}»` },
-    packs: new Map([['cosmere-rpg.items', { index: entries }]]),
+    packs: new Map([['cosmere-rpg.items', pack]]),
     items,
     actors,
     settings: {
@@ -45,8 +63,15 @@ function stubFoundry({
     },
     itempiles: { API },
   });
-  return { API, register, settings };
+  return { API, register, settings, pack };
 }
+
+/** Les monnaies telles qu'elles sont écrites dans Item Piles : avec les données de leur objet. */
+const withItems = (currencyId: string) =>
+  buildCurrencies(currencyId, registry(), index()).map((currency) => ({
+    ...currency,
+    data: { ...currency.data, item: { source: currency.data.uuid } },
+  }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -137,7 +162,60 @@ describe('monnaies dans Foundry', () => {
     settings.set('cosmere-item-piles.currency', 'boxings');
     (register.mock.calls[0]?.[2] as { onChange(): void }).onChange();
     await vi.waitFor(() => expect(API.setSecondaryCurrencies).toHaveBeenCalledWith([]));
-    expect(API.setCurrencies).toHaveBeenCalledWith(buildCurrencies('boxings', registry(), index()));
+    expect(API.setCurrencies).toHaveBeenCalledWith(withItems('boxings'));
+  });
+
+  it('demande à Foundry d’indexer le compendium avec les champs des monnaies', async () => {
+    const { pack } = stubFoundry({ indexed: false });
+    expect(readCurrencyContext().currencyId).toBeUndefined();
+    await loadIndex();
+    expect(pack.getIndex).toHaveBeenCalledWith({ fields: ['system.isMoney', 'system.price'] });
+    expect(readCurrencyContext().currencyId).toBe('spheres');
+  });
+
+  it('réenregistre l’intégration si le compendium n’était pas encore indexé', async () => {
+    const { API } = stubFoundry({ indexed: false });
+    registerItemPilesIntegration();
+    await completeItemPilesIntegration();
+
+    const calls = API.addSystemIntegration.mock.calls as unknown as [{ CURRENCIES: object[] }][];
+    expect(calls.map(([data]) => data.CURRENCIES.length)).toEqual([0, 9]);
+    expect(API.setCurrencies).toHaveBeenCalledWith(withItems('spheres'));
+  });
+
+  it('ne réenregistre pas une intégration déjà complète', async () => {
+    const { API } = stubFoundry();
+    registerItemPilesIntegration();
+    await completeItemPilesIntegration();
+    expect(API.addSystemIntegration).toHaveBeenCalledTimes(1);
+  });
+
+  it('remplit les monnaies restées vides dans Item Piles', async () => {
+    const { API } = stubFoundry();
+    await syncCurrencies();
+    expect(API.setCurrencies).toHaveBeenCalledWith(withItems('spheres'));
+  });
+
+  it('suit la monnaie du monde quand Item Piles a encore celle d’une autre', async () => {
+    const { API } = stubFoundry({
+      stored: buildCurrencies('spheres', registry(), index()),
+      actors: [{ items: [money('boxings')] }],
+    });
+    await syncCurrencies();
+    expect(API.setCurrencies).toHaveBeenCalledWith(withItems('boxings'));
+  });
+
+  it('laisse les monnaies du MJ : bonne monnaie, même réduite, ou monnaie à lui', async () => {
+    const subset = buildCurrencies('spheres', registry(), index()).slice(0, 2);
+    const custom = [
+      ...buildCurrencies('boxings', registry(), index()),
+      { data: { uuid: 'Item.a-moi' } },
+    ];
+    for (const stored of [subset, custom]) {
+      const { API } = stubFoundry({ stored });
+      await syncCurrencies();
+      expect(API.setCurrencies).not.toHaveBeenCalled();
+    }
   });
 
   it('ne touche pas aux réglages d’Item Piles pour un joueur', async () => {

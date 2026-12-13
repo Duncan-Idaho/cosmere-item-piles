@@ -2,11 +2,16 @@
 // (`game.itempiles.API.addSystemIntegration`, `src/API/api.js` au tag 3.3.4).
 import { MODULE_ID } from './constants';
 import { buildCurrencies, makeCostTransformer, primaryBaseValue } from './currencies';
-import { readCurrencyContext, type CurrencyContext } from './currency-context';
+import {
+  loadIndex,
+  readCurrencyContext,
+  syncCurrencies,
+  type CurrencyContext,
+} from './currency-context';
 import { registerSheetOverrides, type ItemPilesSheetApi } from './sheets';
 
 /** À augmenter à chaque changement de la configuration : Item Piles réapplique alors ses défauts. */
-export const INTEGRATION_VERSION = '1.1.0';
+export const INTEGRATION_VERSION = '1.1.1';
 
 const NO_CURRENCY: CurrencyContext = { registry: {}, index: [], currencyId: undefined };
 
@@ -102,9 +107,19 @@ function overrideSheets(): void {
   );
 }
 
+// Item Piles exige l'enregistrement pendant `item-piles-ready` : il se fait avec l'index tel qu'il
+// est, et se refait une fois le compendium indexé s'il n'avait encore donné aucune monnaie.
+let registeredWithoutCurrencies = false;
+
 export function registerItemPilesIntegration(): void {
   const { API } = (game as unknown as ItemPilesGame).itempiles;
-  API.addSystemIntegration(
-    buildIntegration(CONFIG.Item.dataModels as DataModels, readCurrencyContext),
-  );
+  const integration = buildIntegration(CONFIG.Item.dataModels as DataModels, readCurrencyContext);
+  registeredWithoutCurrencies = !integration.CURRENCIES.length;
+  API.addSystemIntegration(integration);
+}
+
+export async function completeItemPilesIntegration(): Promise<void> {
+  await loadIndex();
+  if (registeredWithoutCurrencies) registerItemPilesIntegration();
+  await syncCurrencies();
 }

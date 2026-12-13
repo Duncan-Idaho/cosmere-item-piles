@@ -8,6 +8,7 @@ import {
   availableCurrencies,
   buildCurrencies,
   chooseCurrency,
+  currenciesAreStale,
   type CurrencyRegistry,
   type IndexEntry,
   type PriceData,
@@ -29,7 +30,13 @@ interface LooseItem {
 interface LooseGame {
   user?: { isGM?: boolean };
   i18n?: { localize(key: string): string };
-  packs?: { get(id: string): { index?: Iterable<IndexEntry> } | undefined };
+  packs?: {
+    get(
+      id: string,
+    ):
+      | { index?: Iterable<IndexEntry>; getIndex?(options: { fields: string[] }): Promise<unknown> }
+      | undefined;
+  };
   items?: Iterable<LooseItem>;
   actors?: Iterable<{ items?: Iterable<LooseItem> }>;
   settings?: {
@@ -38,6 +45,7 @@ interface LooseGame {
   };
   itempiles?: {
     API: {
+      CURRENCIES?: { data?: { uuid?: string } }[];
       setCurrencies(currencies: object[]): Promise<unknown>;
       setSecondaryCurrencies(currencies: object[]): Promise<unknown>;
     };
@@ -65,6 +73,14 @@ export function addIndexFields(): void {
 
 export function readRegistry(): CurrencyRegistry {
   return foundryConfig().COSMERE?.currencies ?? {};
+}
+
+/**
+ * Foundry n'ajoute les champs de `compendiumIndexFields` à un index que sur un appel à `getIndex` :
+ * sans lui, aucun objet de monnaie n'est reconnu.
+ */
+export async function loadIndex(): Promise<void> {
+  await foundryGame().packs?.get(ITEMS_PACK)?.getIndex?.({ fields: INDEX_FIELDS });
 }
 
 function readIndex(): IndexEntry[] {
@@ -110,9 +126,27 @@ export function readCurrencyContext(): CurrencyContext {
 export async function applyCurrencies(): Promise<void> {
   const { user, itempiles } = foundryGame();
   if (!user?.isGM || !itempiles) return;
+  await loadIndex();
   const { registry, index, currencyId } = readCurrencyContext();
-  await itempiles.API.setCurrencies(buildCurrencies(currencyId, registry, index));
+  const currencies = buildCurrencies(currencyId, registry, index);
+  // Item Piles rend la monnaie avec les données de l'objet, qu'il n'ajoute lui-même qu'au chargement.
+  for (const currency of currencies) {
+    const item = (await fromUuid(currency.data.uuid)) as { toObject(): object } | null;
+    if (item) currency.data.item = item.toObject();
+  }
+  await itempiles.API.setCurrencies(currencies);
   await itempiles.API.setSecondaryCurrencies([]);
+}
+
+/** Au chargement : répare des monnaies vides, ou celles d'une autre monnaie que celle du monde. */
+export async function syncCurrencies(): Promise<void> {
+  const { user, itempiles } = foundryGame();
+  if (!user?.isGM || !itempiles) return;
+  await loadIndex();
+  const { registry, index, currencyId } = readCurrencyContext();
+  const managed = Object.keys(registry).flatMap((id) => buildCurrencies(id, registry, index));
+  const target = buildCurrencies(currencyId, registry, index);
+  if (currenciesAreStale(itempiles.API.CURRENCIES ?? [], target, managed)) await applyCurrencies();
 }
 
 /** À `setup` : le registre est rempli (le système l'alimente à son `init`, les modules aussi). */
