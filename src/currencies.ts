@@ -57,6 +57,13 @@ export const ITEMS_PACK = 'cosmere-rpg.items';
 /** Les champs de l'index du compendium dont dépend la reconnaissance des objets de monnaie. */
 export const INDEX_FIELDS = ['system.isMoney', 'system.price'];
 
+/**
+ * Les pièces dont les règles font la référence des prix, par identifiant dans le compendium du système :
+ * la monnaie principale d'Item Piles et la monnaie rendue en priorité parmi les pièces de même valeur.
+ * Rien dans les données ne les distingue des autres.
+ */
+export const REFERENCE_COINS = ['sehxreTsfKdN4lnZ'];
+
 /** Valeur du réglage qui laisse le module choisir la monnaie d'après le monde. */
 export const AUTO = 'auto';
 
@@ -128,6 +135,8 @@ function valuedMoneyItems(
     .sort(
       (a, b) =>
         b.value - a.value ||
+        Number(REFERENCE_COINS.includes(b.entry._id)) -
+          Number(REFERENCE_COINS.includes(a.entry._id)) ||
         (a.entry.sort ?? 0) - (b.entry.sort ?? 0) ||
         a.entry._id.localeCompare(b.entry._id),
     );
@@ -146,6 +155,27 @@ function primaryValue(values: number[]): number | undefined {
 }
 
 /**
+ * La désignation d'un prix qui n'exige aucune pièce précise (le change est libre) : l'unité de la
+ * dénomination de base pour la monnaie principale qui la vaut, le libellé d'une dénomination plus
+ * petite pour la seule pièce qui la vaut. Sinon `undefined` : la pièce est désignée par son nom.
+ */
+function neutralName(
+  currency: CurrencyConfig,
+  value: number,
+  isPrimary: boolean,
+  isAlone: boolean,
+  localize: (key: string) => string,
+): string | undefined {
+  const { primary } = currency.denominations;
+  if (isPrimary) return value === 1 ? primary.find((d) => d.base)?.unit : undefined;
+  if (value >= 1 || !isAlone) return undefined;
+
+  const label = primary.find((d) => !d.base && d.conversionRate === value)?.label;
+  const name = label && localize(label);
+  return name === label ? undefined : name;
+}
+
+/**
  * Les monnaies d'Item Piles pour une monnaie du système : un objet de monnaie du compendium par
  * entrée, de la plus forte à la plus faible, avec son taux par rapport à la monnaie principale.
  */
@@ -153,9 +183,10 @@ export function buildCurrencies(
   currencyId: string | undefined,
   registry: CurrencyRegistry,
   index: Iterable<IndexEntry>,
-  packId = ITEMS_PACK,
+  localize: (key: string) => string = (key) => key,
 ): ItemPilesCurrency[] {
-  if (!currencyId || !registry[currencyId]) return [];
+  const currency = currencyId ? registry[currencyId] : undefined;
+  if (!currencyId || !currency) return [];
   const items = valuedMoneyItems(currencyId, registry, index);
   const primary = primaryValue(items.map(({ value }) => value));
   if (primary === undefined) return [];
@@ -164,13 +195,15 @@ export function buildCurrencies(
   return items.map(({ entry, value }) => {
     const isPrimary = !primaryTaken && value === primary;
     primaryTaken ||= isPrimary;
+    const isAlone = items.filter((other) => other.value === value).length === 1;
+    const neutral = neutralName(currency, value, isPrimary, isAlone, localize);
     return {
       primary: isPrimary,
       type: 'item',
       name: entry.name,
       img: entry.img ?? '',
-      abbreviation: `{#} ${entry.name}`,
-      data: { uuid: entry.uuid ?? `Compendium.${packId}.Item.${entry._id}` },
+      abbreviation: `{#} ${neutral ?? entry.name}`,
+      data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
       exchangeRate: clean(value / primary),
     };
   });

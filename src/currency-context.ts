@@ -21,6 +21,7 @@ export interface CurrencyContext {
   registry: CurrencyRegistry;
   index: IndexEntry[];
   currencyId: string | undefined;
+  localize?: (key: string) => string;
 }
 
 interface LooseItem {
@@ -119,6 +120,7 @@ export function readCurrencyContext(): CurrencyContext {
     registry,
     index,
     currencyId: chooseCurrency(readSetting(), available, countWorldMoney()),
+    localize,
   };
 }
 
@@ -128,7 +130,7 @@ export async function applyCurrencies(): Promise<void> {
   if (!user?.isGM || !itempiles) return;
   await loadIndex();
   const { registry, index, currencyId } = readCurrencyContext();
-  const currencies = buildCurrencies(currencyId, registry, index);
+  const currencies = buildCurrencies(currencyId, registry, index, localize);
   // Item Piles rend la monnaie avec les données de l'objet, qu'il n'ajoute lui-même qu'au chargement.
   for (const currency of currencies) {
     const item = (await fromUuid(currency.data.uuid)) as { toObject(): object } | null;
@@ -145,7 +147,7 @@ export async function syncCurrencies(): Promise<void> {
   await loadIndex();
   const { registry, index, currencyId } = readCurrencyContext();
   const managed = Object.keys(registry).flatMap((id) => buildCurrencies(id, registry, index));
-  const target = buildCurrencies(currencyId, registry, index);
+  const target = buildCurrencies(currencyId, registry, index, localize);
   if (currenciesAreStale(itempiles.API.CURRENCIES ?? [], target, managed)) await applyCurrencies();
 }
 

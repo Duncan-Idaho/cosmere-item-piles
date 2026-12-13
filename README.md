@@ -23,6 +23,8 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
 - currencies taken from the system's currency registry (spheres for Stormlight, the right coins for Mistborn), with a
   world setting for the GM when several are possible (automatic by default: the currency the world's money items
   use most);
+- prices read in the unit of the system's base denomination (the mark of the Stormlight spheres), not in the name of a
+  particular gem; any coin pays, and change is given;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.
@@ -31,7 +33,7 @@ Foundry 14 follows once the system supports it.
 
 In Foundry, *Install Module*, then paste the manifest URL of the release you want:
 
-- pre-release `v0.1.2`: `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/download/v0.1.2/module.json`
+- pre-release `v0.1.3`: `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/download/v0.1.3/module.json`
 - latest stable release (none yet): `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/latest/download/module.json`
 
 Requires Item Piles (3.3.4 or later) and the Cosmere RPG system (3.0.0 or later). Pre-releases are not offered by

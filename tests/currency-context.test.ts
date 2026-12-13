@@ -68,7 +68,7 @@ function stubFoundry({
 
 /** Les monnaies telles qu'elles sont écrites dans Item Piles : avec les données de leur objet. */
 const withItems = (currencyId: string) =>
-  buildCurrencies(currencyId, registry(), index()).map((currency) => ({
+  buildCurrencies(currencyId, registry(), index(), (key) => `«${key}»`).map((currency) => ({
     ...currency,
     data: { ...currency.data, item: { source: currency.data.uuid } },
   }));
