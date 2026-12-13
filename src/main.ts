@@ -1,6 +1,8 @@
-import { MODULE_ID } from './constants';
+import { registerItemPilesIntegration } from './item-piles';
 
-// Ossature : l'intégration Cosmere est passée à Item Piles au hook `item-piles-ready` (premier jalon).
-Hooks.once('init', () => {
-  console.log(`${MODULE_ID} | init`);
-});
+// `item-piles-ready` : hook d'Item Piles, inconnu des types de Foundry.
+(Hooks.once as (hook: string, callback: () => void) => void).call(
+  Hooks,
+  'item-piles-ready',
+  registerItemPilesIntegration,
+);

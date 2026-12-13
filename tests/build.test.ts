@@ -28,12 +28,18 @@ describe('module construit', () => {
     }
 
     const hooks = new Map<string, () => void>();
-    vi.stubGlobal('Hooks', {
-      on: (name: string, callback: () => void) => hooks.set(name, callback),
-      once: (name: string, callback: () => void) => hooks.set(name, callback),
+    const register = (name: string, callback: () => void) => hooks.set(name, callback);
+    const addSystemIntegration = vi.fn();
+    vi.stubGlobal('Hooks', { on: register, once: register });
+    vi.stubGlobal('CONFIG', {
+      Item: { dataModels: { loot: { schema: { fields: { quantity: {}, price: {} } } } } },
     });
-    vi.stubGlobal('console', { ...console, log: vi.fn() });
+    vi.stubGlobal('game', { itempiles: { API: { addSystemIntegration } } });
     await import(pathToFileURL(join(outDir, 'cosmere-item-piles.js')).href);
-    expect(hooks.has('init')).toBe(true);
+
+    hooks.get('item-piles-ready')?.();
+    expect(addSystemIntegration).toHaveBeenCalledWith(
+      expect.objectContaining({ ITEM_QUANTITY_ATTRIBUTE: 'system.quantity' }),
+    );
   });
 });
