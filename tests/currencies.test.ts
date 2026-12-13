@@ -6,9 +6,10 @@ import {
   chooseCurrency,
   makeCostTransformer,
   primaryBaseValue,
+  REFERENCE_COINS,
   type ItemPilesCurrency,
 } from '../src/currencies';
-import { boxingsOnlyIndex, index, registry } from './fixtures/currencies';
+import { boxingsOnlyIndex, coin, index, registry } from './fixtures/currencies';
 
 const rates = (currencies: ItemPilesCurrency[]) => currencies.map((c) => c.exchangeRate);
 
@@ -58,7 +59,6 @@ describe('monnaies lues dans le registre du système', () => {
     for (const currency of currencies) {
       expect(currency).toMatchObject({ type: 'item' });
       expect(currency.data.uuid).toMatch(/^Compendium\.cosmere-rpg\.items\.Item\.coin\d{12}$/);
-      expect(currency.abbreviation).toBe(`{#} ${currency.name}`);
     }
   });
 
@@ -99,6 +99,64 @@ describe('monnaies lues dans le registre du système', () => {
     expect(buildCurrencies(undefined, registry(), index())).toEqual([]);
     expect(buildCurrencies('inconnue', registry(), index())).toEqual([]);
     expect(buildCurrencies('spheres', registry(), boxingsOnlyIndex())).toEqual([]);
+  });
+});
+
+describe('désignation des prix', () => {
+  const localize = (key: string) => (key === 'SYSTEME.Monnaie.Chip' ? 'Éclat' : key);
+  const reference = () =>
+    index().map((entry) =>
+      entry.name === 'Objet 4' ? { ...entry, _id: REFERENCE_COINS[0]!, sort: 9 } : entry,
+    );
+  const abbreviations = (currencies: ItemPilesCurrency[]) =>
+    new Map(currencies.map((c) => [c.name, c.abbreviation]));
+
+  it('prend pour monnaie principale la pièce de référence, avant les autres de même valeur', () => {
+    const currencies = buildCurrencies('spheres', registry(), reference(), localize);
+    const ones = currencies.filter((c) => c.exchangeRate === 1);
+
+    expect(ones.map((c) => c.name)).toEqual(['Objet 4', 'Objet 2']);
+    expect(ones.map((c) => c.primary)).toEqual([true, false]);
+  });
+
+  it('affiche la monnaie principale avec l’unité de la base, pas le nom d’un objet', () => {
+    const currencies = buildCurrencies('spheres', registry(), reference(), localize);
+    expect(currencies.find((c) => c.primary)?.abbreviation).toBe('{#} mk');
+    expect(
+      buildCurrencies('boxings', registry(), index()).find((c) => c.primary)?.abbreviation,
+    ).toBe('{#} bx');
+  });
+
+  it('nomme par sa dénomination la seule pièce qui en vaut une plus petite que la base', () => {
+    const names = abbreviations(buildCurrencies('spheres', registry(), reference(), localize));
+    expect(names.get('Objet 1')).toBe('{#} Éclat');
+    // Les autres pièces gardent le nom de leur objet : ce sont des possessions distinctes.
+    expect(names.get('Objet 2')).toBe('{#} Objet 2');
+    expect(names.get('Objet 9')).toBe('{#} Objet 9');
+  });
+
+  it('garde le nom de l’objet sans traduction, sans unité, ou si la dénomination est partagée', () => {
+    expect(abbreviations(buildCurrencies('spheres', registry(), reference())).get('Objet 1')).toBe(
+      '{#} Objet 1',
+    );
+
+    const noUnit = registry();
+    delete noUnit.spheres!.denominations.primary[0]!.unit;
+    expect(
+      buildCurrencies('spheres', noUnit, reference()).find((c) => c.primary)?.abbreviation,
+    ).toBe('{#} Objet 4');
+
+    const shared = [...reference(), coin(17, 'spheres', 0.2)];
+    const names = abbreviations(buildCurrencies('spheres', registry(), shared, localize));
+    expect(names.get('Objet 1')).toBe('{#} Objet 1');
+    expect(names.get('Objet 17')).toBe('{#} Objet 17');
+  });
+
+  it('ne donne jamais deux fois la même désignation', () => {
+    for (const id of ['spheres', 'boxings']) {
+      const all = buildCurrencies(id, registry(), reference(), localize).map((c) => c.abbreviation);
+      expect(new Set(all).size).toBe(all.length);
+    }
   });
 });
 

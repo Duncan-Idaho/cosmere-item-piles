@@ -115,6 +115,6 @@ describe('intégration Item Piles', () => {
   });
 
   it('a une version supérieure à celle sans monnaies, pour qu’Item Piles réapplique ses défauts', () => {
-    expect(INTEGRATION_VERSION).toBe('1.1.1');
+    expect(INTEGRATION_VERSION).toBe('1.2.0');
   });
 });

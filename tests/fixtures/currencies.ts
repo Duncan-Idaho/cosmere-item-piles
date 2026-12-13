@@ -9,7 +9,7 @@ export const registry = (): CurrencyRegistry => ({
     denominations: {
       primary: [
         { id: 'mark', conversionRate: 1, base: true, unit: 'mk' },
-        { id: 'chip', conversionRate: 0.2 },
+        { id: 'chip', conversionRate: 0.2, label: 'SYSTEME.Monnaie.Chip' },
         { id: 'broam', conversionRate: 4 },
       ],
       secondary: [

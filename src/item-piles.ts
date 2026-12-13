@@ -11,7 +11,7 @@ import {
 import { registerSheetOverrides, type ItemPilesSheetApi } from './sheets';
 
 /** À augmenter à chaque changement de la configuration : Item Piles réapplique alors ses défauts. */
-export const INTEGRATION_VERSION = '1.1.1';
+export const INTEGRATION_VERSION = '1.2.0';
 
 const NO_CURRENCY: CurrencyContext = { registry: {}, index: [], currencyId: undefined };
 
@@ -66,7 +66,7 @@ export function buildIntegration(
   dataModels: DataModels = {},
   getCurrencies: () => CurrencyContext = () => NO_CURRENCY,
 ) {
-  const { registry, index, currencyId } = getCurrencies();
+  const { registry, index, currencyId, localize } = getCurrencies();
   return {
     VERSION: INTEGRATION_VERSION,
     ACTOR_CLASS_TYPE: 'adversary',
@@ -87,7 +87,7 @@ export function buildIntegration(
         return primaryBaseValue(context.currencyId, context.registry, context.index);
       },
     ),
-    CURRENCIES: buildCurrencies(currencyId, registry, index),
+    CURRENCIES: buildCurrencies(currencyId, registry, index, localize),
     SECONDARY_CURRENCIES: [],
     // Appelé par Item Piles une fois prêt : ouvre son interface à la place des feuilles AppV2 de tas.
     SHEET_OVERRIDES: overrideSheets,
