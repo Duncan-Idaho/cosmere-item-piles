@@ -3,6 +3,7 @@
 import { MODULE_ID } from './constants';
 import { buildCurrencies, makeCostTransformer, primaryBaseValue } from './currencies';
 import { readCurrencyContext, type CurrencyContext } from './currency-context';
+import { registerSheetOverrides, type ItemPilesSheetApi } from './sheets';
 
 /** À augmenter à chaque changement de la configuration : Item Piles réapplique alors ses défauts. */
 export const INTEGRATION_VERSION = '1.1.0';
@@ -83,11 +84,22 @@ export function buildIntegration(
     ),
     CURRENCIES: buildCurrencies(currencyId, registry, index),
     SECONDARY_CURRENCIES: [],
+    // Appelé par Item Piles une fois prêt : ouvre son interface à la place des feuilles AppV2 de tas.
+    SHEET_OVERRIDES: overrideSheets,
   };
 }
 
 interface ItemPilesGame {
-  itempiles: { API: { addSystemIntegration(data: object): unknown } };
+  itempiles: { API: ItemPilesSheetApi & { addSystemIntegration(data: object): unknown } };
+}
+
+function overrideSheets(): void {
+  registerSheetOverrides(
+    (globalThis as unknown as { libWrapper: Parameters<typeof registerSheetOverrides>[0] })
+      .libWrapper,
+    CONFIG.Actor.sheetClasses as unknown as Parameters<typeof registerSheetOverrides>[1],
+    () => (game as unknown as ItemPilesGame).itempiles.API,
+  );
 }
 
 export function registerItemPilesIntegration(): void {
