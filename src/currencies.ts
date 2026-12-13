@@ -47,7 +47,7 @@ export interface ItemPilesCurrency {
   name: string;
   img: string;
   abbreviation: string;
-  data: { uuid: string };
+  data: { uuid: string; item?: object };
   exchangeRate: number;
 }
 
@@ -174,6 +174,26 @@ export function buildCurrencies(
       exchangeRate: clean(value / primary),
     };
   });
+}
+
+/**
+ * Faut-il réécrire les monnaies d'Item Piles ? Oui si elles sont vides, ou si toutes viennent du
+ * compendium et qu'une au moins est d'une autre monnaie que la cible. Une liste que le MJ a réduite
+ * ou complétée de ses objets reste la sienne.
+ */
+export function currenciesAreStale(
+  stored: { data?: { uuid?: string } }[],
+  target: ItemPilesCurrency[],
+  managed: ItemPilesCurrency[],
+): boolean {
+  if (!target.length) return false;
+  const targetUuids = new Set<string | undefined>(target.map(({ data }) => data.uuid));
+  const managedUuids = new Set<string | undefined>(managed.map(({ data }) => data.uuid));
+  return (
+    !stored.length ||
+    (stored.every(({ data }) => managedUuids.has(data?.uuid)) &&
+      stored.some(({ data }) => !targetUuids.has(data?.uuid)))
+  );
 }
 
 /** La valeur de base de la monnaie principale retenue (1 dans les monnaies du système). */
