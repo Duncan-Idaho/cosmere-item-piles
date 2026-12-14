@@ -85,3 +85,16 @@ export function index(): IndexEntry[] {
 /** L'index d'un monde qui n'a que la monnaie à un niveau dans son compendium. */
 export const boxingsOnlyIndex = () =>
   index().filter((entry) => entry.system?.price?.currency !== 'spheres');
+
+/**
+ * Une monnaie à sphères complète, comme celle du système 3.1.2 : tailles 0,2 / 1 / 4 × facteurs de
+ * gemme 1, 5 (×3), 10 (×3), 25 (×2), 50 : 30 objets pour 12 valeurs.
+ */
+export function fullSpheres(): IndexEntry[] {
+  const factors = [1, 5, 5, 5, 10, 10, 10, 25, 25, 50];
+  return [0.2, 1, 4].flatMap((size, s) =>
+    factors.map((factor, f) =>
+      coin(100 + s * 10 + f, 'spheres', Number((size * factor).toFixed(1))),
+    ),
+  );
+}
