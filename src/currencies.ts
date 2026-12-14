@@ -342,6 +342,10 @@ export function smallestCoinValue(
  * L'`ITEM_COST_TRANSFORMER` d'Item Piles : le prix d'un objet (document ou données brutes) exprimé en
  * monnaie principale d'Item Piles, arrondi à la plus petite pièce supérieure. Un prix non nul plus
  * petit que la plus petite pièce en coûte donc une (Item Piles le compterait sinon gratuit).
+ * Un prix sans monnaie n'est pas celui d'un objet du système (qui en a toujours une, au moins
+ * « none ») : c'est l'objet fictif par lequel Item Piles évalue un montant déjà en monnaie
+ * principale (`getPriceData` au tag 3.3.4, pour `removeCurrencies`, `transferCurrencies`,
+ * `getPaymentData`) ; il est pris tel quel.
  */
 export function makeCostTransformer(
   getRegistry: () => CurrencyRegistry,
@@ -350,6 +354,7 @@ export function makeCostTransformer(
 ) {
   return (item: unknown): number => {
     const price = (item as { system?: { price?: PriceData } } | undefined)?.system?.price;
+    if (price && price.currency === undefined) return Number(price.value) || 0;
     const primary = getPrimaryBase() || 1;
     const smallest = getSmallest() || primary;
     const coins = Math.ceil(clean(baseValue(price, getRegistry()) / smallest));

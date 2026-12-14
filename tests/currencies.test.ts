@@ -263,6 +263,14 @@ describe('prix convertis en monnaie principale', () => {
     expect(cost(marks(0))).toBe(0);
   });
 
+  it('laisse en monnaie principale le montant qu’Item Piles retire ou paie (prix sans monnaie)', () => {
+    // `removeCurrencies(acteur, "1×200mk")` : Item Piles évalue un objet fictif de prix 1.
+    expect(cost(item({ value: 1 }))).toBe(1);
+    expect(cost(item({ value: 0.255 }))).toBe(0.255);
+    // Un objet du système a toujours une monnaie, au moins « none ».
+    expect(cost(item({ value: 1, currency: 'none' }))).toBe(0.005);
+  });
+
   it('prend la valeur telle quelle sans monnaie ni dénomination connue', () => {
     const plain = makeCostTransformer(registry);
     expect(plain(item({ value: 12, currency: 'none', denomination: { primary: 'none' } }))).toBe(
