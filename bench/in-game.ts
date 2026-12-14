@@ -96,13 +96,9 @@ export function install({ prefix }: { prefix: string }): void {
     return actor.id;
   };
 
+  /** Supprime ce que les passages précédents ont créé. */
   const clean = async () => {
-    const scene = game.scenes.active;
-    const tokens = scene?.tokens
-      .filter((t: any) => t.name.startsWith(prefix))
-      .map((t: any) => t.id);
-    if (tokens?.length) await scene.deleteEmbeddedDocuments('Token', tokens);
-    for (const collection of [game.actors, game.tables]) {
+    for (const collection of [game.scenes, game.actors, game.tables]) {
       for (const document of collection.filter((d: any) => d.name.startsWith(prefix))) {
         await document.delete();
       }
@@ -121,5 +117,38 @@ export function install({ prefix }: { prefix: string }): void {
     }
   };
 
-  w.banc = { coinList, wallet, create, clean, closeAll };
+  /** Une scène vide, à soi : les jetons du monde ne gênent pas les clics. */
+  const stage = async () => {
+    const scene = await w.Scene.create({
+      name: `${prefix} scène`,
+      width: 2000,
+      height: 1200,
+      padding: 0,
+      grid: { size: 100 },
+      tokenVision: false,
+    });
+    await scene.activate();
+  };
+
+  /** Un jeton lié de l'acteur, à `column` cases du coin du banc. */
+  const place = async (actorId: string, column: number): Promise<string> => {
+    const scene = game.scenes.active;
+    const { sceneX, sceneY, size } = scene.dimensions;
+    const data = await game.actors
+      .get(actorId)
+      .getTokenDocument({ x: sceneX + size * (2 + column), y: sceneY + size * 2, actorLink: true });
+    const [token] = await scene.createEmbeddedDocuments('Token', [data.toObject()]);
+    return token.id;
+  };
+
+  /** Retire les jetons de la scène : un scénario ne clique pas sur ceux d'un autre. */
+  const clearTokens = async () => {
+    const scene = game.scenes.active;
+    await scene.deleteEmbeddedDocuments(
+      'Token',
+      scene.tokens.map((token: any) => token.id),
+    );
+  };
+
+  w.banc = { clearTokens, coinList, wallet, create, clean, closeAll, place, stage };
 }

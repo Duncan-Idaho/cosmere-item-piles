@@ -61,6 +61,7 @@ export async function openWorld(browser: Browser, id: string, currency: string):
   await gm.page.evaluate(async () => {
     const { game, banc } = window as any;
     await banc.clean();
+    await banc.stage();
     if (game.paused) game.togglePause(false, { broadcast: true });
   });
 
@@ -112,6 +113,36 @@ export async function eventually(check: () => Promise<void>, timeout = 10_000): 
       await new Promise((done) => setTimeout(done, 200));
     }
   }
+}
+
+export const clearTokens = (world: World) =>
+  world.gm.page.evaluate(() => (window as any).banc.clearTokens() as Promise<void>);
+
+/** Pose le jeton d'un acteur sur la scène, à côté des précédents. */
+export const place = (world: World, actorId: string, column: number) =>
+  world.gm.page.evaluate(
+    ([id, column]) => (window as any).banc.place(id, column) as Promise<string>,
+    [actorId, column] as const,
+  );
+
+/** Double-clic sur un jeton, à la souris : la carte est centrée sur lui. */
+export async function doubleClickToken(page: Page, tokenId: string): Promise<void> {
+  // Foundry ouvre la configuration du joueur à qui arrive sans personnage : elle masque la carte.
+  await page.evaluate(() => (window as any).banc.closeAll());
+  await page.waitForFunction((id) => {
+    const { canvas } = window as any;
+    return canvas.ready && !!canvas.tokens.get(id)?.visible;
+  }, tokenId);
+  const point = await page.evaluate(async (id) => {
+    const { canvas } = window as any;
+    const token = canvas.tokens.get(id);
+    await canvas.animatePan({ ...token.center, scale: 1, duration: 0 });
+    return canvas.clientCoordinatesFromCanvas(token.center) as { x: number; y: number };
+  }, tokenId);
+  // Le temps que le canevas, fraîchement centré, réponde à la souris.
+  await page.waitForTimeout(800);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.dblclick(point.x, point.y);
 }
 
 /** Ouvre un acteur depuis le répertoire, d'un clic. */

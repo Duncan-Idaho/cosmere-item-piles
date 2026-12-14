@@ -1,4 +1,6 @@
 import type { World } from '../world.ts';
+import { amountScenarios } from './amounts.ts';
+import { pileScenarios } from './piles.ts';
 import { merchantScenarios } from './merchant.ts';
 
 export interface Scenario {
@@ -8,4 +10,4 @@ export interface Scenario {
   run(world: World): Promise<void>;
 }
 
-export const scenarios: Scenario[] = [...merchantScenarios];
+export const scenarios: Scenario[] = [...merchantScenarios, ...amountScenarios, ...pileScenarios];
