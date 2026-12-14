@@ -30,6 +30,10 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
   in random colours, drawn in advance so that the trade window shows exactly the coins exchanged;
 - optional (world setting, off by default): a merchant with limited currencies only gives back the coins it owns; when
   it cannot give all the change, the trade window warns the buyer of the exact loss before they confirm;
+- amounts written as text (roll table results, GM macros calling `addCurrencies`, `removeCurrencies`…) name each coin
+  by its value: `2 × 5 mk` is two coins of 5 mk, spaces and case ignored. Coins of equal value are told apart by the
+  item name, as listed in Item Piles' currency settings (`3 × 5 mk-<item name>`); the value alone picks the first of
+  them. Removing, transferring or paying an amount counts its value, paid with whatever coins the actor has;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.
