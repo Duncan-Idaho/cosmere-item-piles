@@ -7,6 +7,13 @@ import {
 import { completeItemPilesIntegration, registerItemPilesIntegration } from './item-piles';
 import { prepareMerchant, shuffleMerchant, type MerchantApi } from './merchants';
 import { displayChatMessage, displayMerchantItem } from './price-display';
+import {
+  displayTradeDialog,
+  rewriteTradePrices,
+  type ItemPrices,
+  type TradeApi,
+  type TradeDialogProps,
+} from './trade';
 
 Hooks.once('init', addIndexFields);
 Hooks.once('setup', () => {
@@ -21,7 +28,8 @@ const once = Hooks.once as (hook: string, callback: () => void) => number;
 interface LooseGame {
   user?: { id?: string };
   users?: { activeGM?: { id?: string } | null };
-  itempiles?: { API: MerchantApi & Parameters<typeof displayMerchantItem>[2] };
+  i18n?: { localize(key: string): string };
+  itempiles?: { API: MerchantApi & TradeApi & Parameters<typeof displayMerchantItem>[2] };
 }
 const foundryGame = () => game as unknown as LooseGame;
 const api = () => foundryGame().itempiles?.API;
@@ -71,3 +79,35 @@ on.call(Hooks, 'item-piles-renderMerchantItem', (element: HTMLElement, item: obj
 on.call(Hooks, 'renderChatMessageHTML', (message: object, html: HTMLElement) => {
   if (html instanceof HTMLElement) displayChatMessage(message, html, currencyContext);
 });
+
+// Les sphères échangées sont celles du module : dans l'échange (chez le MJ, avant qu'Item Piles
+// n'applique son paiement) et dans la fenêtre de confirmation, avec le même calcul.
+on.call(
+  Hooks,
+  'item-piles-preCalculateTradeItems',
+  (seller: object, buyer: object, prices: ItemPrices) => {
+    const itempiles = api();
+    if (!itempiles || !seller || !buyer || !prices) return;
+    try {
+      rewriteTradePrices(itempiles, readCurrencyContext(), seller, buyer, prices);
+    } catch (error) {
+      console.warn('cosmere-item-piles | paiement laissé à Item Piles', error);
+    }
+  },
+);
+
+on.call(
+  Hooks,
+  'renderTradeMerchantItemDialog',
+  (app: { id?: string; options?: { svelte?: { props?: TradeDialogProps } } }, html: unknown) => {
+    const itempiles = api();
+    const root =
+      (html as { 0?: HTMLElement })?.[0] ??
+      (html instanceof HTMLElement ? html : undefined) ??
+      (app.id ? document.getElementById(app.id) : null);
+    const props = app.options?.svelte?.props;
+    if (!itempiles || !root || !props) return;
+    const localize = (key: string) => foundryGame().i18n?.localize(key) ?? key;
+    displayTradeDialog(root, props, itempiles, currencyContext, localize);
+  },
+);

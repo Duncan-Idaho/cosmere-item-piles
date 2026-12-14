@@ -1,0 +1,312 @@
+// Les échanges avec un marchand : les sphères données et rendues sont décidées par `payment.ts`, et
+// non par Item Piles. Le même calcul sert à la fenêtre de confirmation (hook de rendu
+// `renderTradeMerchantItemDialog`, dont le module remplace les listes « payé / reçu / monnaie ») et
+// à l'échange lui-même (hook `item-piles-preCalculateTradeItems`, chez le MJ, qui réécrit le paiement
+// qu'Item Piles applique ensuite). Ce qui est annoncé est donc ce qui se passe. Quand le calcul ne
+// s'applique pas (prix en autres monnaies, monnaie inconnue), Item Piles garde la main.
+import {
+  coinValues,
+  formatValue,
+  primaryBaseValue,
+  smallestCoinValue,
+  valueFormat,
+} from './currencies';
+import type { CurrencyContext } from './currency-context';
+import { realisticPayment, type Holdings, type Payment, type PaymentCoin } from './payment';
+
+/** Une monnaie telle qu'Item Piles la décrit pour un acteur ou dans un paiement. */
+export interface CurrencyEntry {
+  name?: string;
+  img?: string;
+  quantity?: number;
+  exchangeRate?: number;
+  secondary?: boolean;
+  isCurrency?: boolean;
+  data?: { uuid?: string; item?: unknown };
+  [key: string]: unknown;
+}
+
+interface PriceGroup {
+  free?: boolean;
+  primary?: boolean;
+  totalCost?: number;
+  prices?: { secondary?: boolean; cost?: number }[];
+}
+
+export interface TradeApi {
+  getActorCurrencies(target: object, options: { getAll: boolean }): CurrencyEntry[];
+  isItemPileMerchant(target: object): boolean;
+  getActorFlagData(target: object): { infiniteCurrencies?: boolean };
+  getPricesForItem(
+    item: unknown,
+    options: { seller: object; buyer: object; quantity: number },
+  ): PriceGroup[];
+}
+
+const uuidOf = (entry: CurrencyEntry) => entry.data?.uuid;
+const primaries = (entries: CurrencyEntry[]) => entries.filter((entry) => !entry.secondary);
+
+/** Ce que possède un acteur, ou une réserve infinie pour un marchand qui en a une. */
+function holdingsOf(api: TradeApi, actor: object): Holdings {
+  if (api.isItemPileMerchant(actor) && api.getActorFlagData(actor).infiniteCurrencies) {
+    return 'infinite';
+  }
+  const holdings = new Map<string, number>();
+  for (const entry of primaries(api.getActorCurrencies(actor, { getAll: true }))) {
+    const uuid = uuidOf(entry);
+    if (uuid) holdings.set(uuid, (holdings.get(uuid) ?? 0) + (Number(entry.quantity) || 0));
+  }
+  return holdings;
+}
+
+/**
+ * Le paiement d'un coût total d'Item Piles (en monnaie principale) entre l'acheteur (qui paie) et le
+ * vendeur, dans l'ordre de la liste de monnaies du marchand. `undefined` si le module ne sait pas.
+ */
+export function tradePayment(
+  api: TradeApi,
+  context: CurrencyContext,
+  seller: object,
+  buyer: object,
+  totalCost: number,
+): Payment | undefined {
+  const smallest = smallestCoinValue(context.currencyId, context.registry, context.index);
+  if (!smallest) return undefined;
+  const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
+  const values = coinValues(context.registry, context.index);
+  const merchant = api.isItemPileMerchant(seller) ? seller : buyer;
+
+  const coins: PaymentCoin[] = [];
+  for (const entry of primaries(api.getActorCurrencies(merchant, { getAll: true }))) {
+    const uuid = uuidOf(entry);
+    const value = uuid ? values.get(uuid) : undefined;
+    if (!uuid || !value) return undefined;
+    coins.push({ key: uuid, units: Math.round(value / smallest) });
+  }
+  const price = Math.round((totalCost * primary) / smallest);
+  return realisticPayment({
+    price,
+    coins,
+    payer: holdingsOf(api, buyer),
+    receiver: holdingsOf(api, seller),
+  });
+}
+
+/** Les informations de paiement qu'Item Piles calcule puis applique (`getPaymentData`). */
+export interface ItemPrices {
+  totalCurrencyCost?: number;
+  primary?: boolean;
+  canBuy?: boolean;
+  finalPrices?: CurrencyEntry[];
+  sellerReceive?: CurrencyEntry[];
+  buyerChange?: CurrencyEntry[];
+  sellerChangeGiven?: CurrencyEntry[];
+}
+
+/**
+ * Réécrit le paiement calculé par Item Piles avec celui du module, avant qu'il ne l'applique. Les
+ * entrées viennent des monnaies de chaque acteur (objets d'inventaire à retirer ou à compléter). La
+ * monnaie que le vendeur n'a pas est donnée quand même, comme le fait Item Piles.
+ */
+export function rewriteTradePrices(
+  api: TradeApi,
+  context: CurrencyContext,
+  seller: object,
+  buyer: object,
+  prices: ItemPrices,
+): boolean {
+  const total = Number(prices.totalCurrencyCost);
+  if (!prices.canBuy || !prices.primary || !(total > 0)) return false;
+  if ((prices.finalPrices ?? []).some((entry) => !entry.isCurrency && entry.quantity)) return false;
+  const payment = tradePayment(api, context, seller, buyer, total);
+  if (!payment) return false;
+
+  const byUuid = (entries: CurrencyEntry[]) =>
+    new Map(primaries(entries).map((entry) => [uuidOf(entry), entry]));
+  const fromBuyer = byUuid([
+    ...api.getActorCurrencies(buyer, { getAll: true }),
+    ...(prices.finalPrices ?? []).filter((entry) => entry.isCurrency),
+  ]);
+  const fromSeller = byUuid(api.getActorCurrencies(seller, { getAll: true }));
+
+  const entries = (coins: Map<string, number>, source: Map<string | undefined, CurrencyEntry>) =>
+    [...coins].flatMap(([uuid, quantity]) => {
+      const entry = source.get(uuid) ?? fromBuyer.get(uuid) ?? fromSeller.get(uuid);
+      return entry ? [{ ...entry, isCurrency: true, quantity, ownedQuantity: entry.quantity }] : [];
+    });
+
+  const given = entries(payment.given, fromBuyer);
+  const change = entries(payment.change, fromSeller);
+  if (given.length !== payment.given.size || change.length !== payment.change.size) return false;
+
+  prices.finalPrices = given;
+  prices.sellerReceive = given.map((entry) => ({ ...entry }));
+  prices.buyerChange = change;
+  prices.sellerChangeGiven = change.map((entry) => ({
+    ...entry,
+    quantity: Math.min(entry.quantity, Number(fromSeller.get(uuidOf(entry))?.quantity) || 0),
+  }));
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fenêtre de confirmation d'Item Piles (TradeMerchantItemDialog, Svelte) : le module masque ses
+// listes « payé / reçu / monnaie » et affiche les siennes, recalculées chaque fois qu'Item Piles
+// réécrit les siennes (quantité, choix du prix).
+
+interface Readable<T> {
+  subscribe(run: (value: T) => void): () => void;
+}
+
+/** Les propriétés de la fenêtre de confirmation d'Item Piles (`options.svelte.props`). */
+export interface TradeDialogProps {
+  item?: {
+    item?: unknown;
+    quantityToBuy?: Readable<number>;
+    selectedPriceGroup?: Readable<number>;
+  };
+  seller?: object;
+  buyer?: object;
+}
+
+const read = <T>(store: Readable<T> | undefined, fallback: T): T => {
+  let value = fallback;
+  store?.subscribe((current) => (value = current))();
+  return value;
+};
+
+function coinLine(entry: CurrencyEntry, quantity: number, imageFirst: boolean): HTMLElement {
+  const line = document.createElement('div');
+  line.style.display = 'flex';
+  line.style.alignItems = 'center';
+  const container = document.createElement('div');
+  container.className = 'item-piles-img-container';
+  container.style[imageFirst ? 'marginRight' : 'marginLeft'] = '0.25rem';
+  const img = document.createElement('img');
+  img.className = 'item-piles-img';
+  img.src = entry.img ?? '';
+  container.append(img);
+  const label = document.createElement('span');
+  label.textContent = `${quantity} ${entry.name ?? ''}`;
+  line.append(...(imageFirst ? [container, label] : [label, container]));
+  return line;
+}
+
+const SHOWN = 'cosmere-item-piles-payment';
+
+/** Remplace les listes de la fenêtre par le paiement du module ; rend la main sinon. */
+function renderPayment(
+  root: HTMLElement,
+  props: TradeDialogProps,
+  api: TradeApi,
+  context: CurrencyContext,
+  localize: (key: string) => string,
+): void {
+  const original = [...root.querySelectorAll<HTMLElement>('.item-piles-bottom-divider')].find(
+    (element) => element.style.display === 'grid' || element.style.gridTemplateColumns,
+  );
+  if (!original || original.classList.contains(SHOWN)) return;
+  root.querySelector(`.${SHOWN}`)?.remove();
+  original.style.removeProperty('display');
+  original.style.display = 'grid';
+
+  const { item, seller, buyer } = props;
+  if (!item?.item || !seller || !buyer) return;
+  const quantity = read(item.quantityToBuy, 1);
+  const groups = api.getPricesForItem(item.item, { seller, buyer, quantity });
+  const group = groups[Math.max(0, read(item.selectedPriceGroup, 0))];
+  if (!group?.primary || group.free || group.prices?.some((p) => p.secondary && p.cost)) return;
+  const payment = tradePayment(api, context, seller, buyer, Number(group.totalCost));
+  if (!payment) return;
+
+  const merchant = api.isItemPileMerchant(seller) ? seller : buyer;
+  const entries = new Map(
+    primaries(api.getActorCurrencies(merchant, { getAll: true })).map((entry) => [
+      uuidOf(entry),
+      entry,
+    ]),
+  );
+  const [payLabel, receiveLabel, payColumn, receiveColumn] = [
+    ...original.children,
+  ] as HTMLElement[];
+  if (!payLabel || !receiveLabel || !payColumn || !receiveColumn) return;
+
+  const shown = original.cloneNode(false) as HTMLElement;
+  shown.classList.add(SHOWN);
+  const pay = payColumn.cloneNode(false) as HTMLElement;
+  for (const [uuid, n] of payment.given) {
+    const entry = entries.get(uuid);
+    if (entry) pay.append(coinLine(entry, n, true));
+  }
+  const receive = receiveColumn.cloneNode(false) as HTMLElement;
+  // Les objets reçus, tels qu'Item Piles les affiche, sans sa monnaie.
+  for (const child of receiveColumn.children) {
+    if (child.classList.contains('item-piles-small-text')) break;
+    receive.append(child.cloneNode(true));
+  }
+  if (payment.change.size) {
+    const title = document.createElement('span');
+    title.className = 'item-piles-small-text item-piles-text-right';
+    title.style.marginRight = '0.25rem';
+    title.style.marginTop = '0.5rem';
+    title.textContent = `${localize('ITEM-PILES.Applications.TradeMerchantItem.Change')}:`;
+    receive.append(title);
+    for (const [uuid, n] of payment.change) {
+      const entry = entries.get(uuid);
+      if (entry) receive.append(coinLine(entry, n, false));
+    }
+  }
+  shown.append(payLabel.cloneNode(true), receiveLabel.cloneNode(true), pay, receive);
+  original.style.display = 'none';
+  original.after(shown);
+
+  // Prix affichés en haut de la fenêtre : la valeur, par unité et pour la quantité.
+  const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
+  const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
+  if (!format) return;
+  const unit = api.getPricesForItem(item.item, { seller, buyer, quantity: 1 })[
+    Math.max(0, read(item.selectedPriceGroup, 0))
+  ];
+  const label = root.querySelector('.price-container small');
+  if (label && unit?.primary && !label.closest('.multiple-prices')) {
+    const text = formatValue(Number(unit.totalCost) * primary, format);
+    if (label.textContent !== text) label.textContent = text;
+  }
+  const totalLabel = root.querySelector<HTMLElement>('div[style*="text-align: right"] > small');
+  if (totalLabel && quantity > 1) {
+    const text = formatValue(Number(group.totalCost) * primary, format);
+    if (totalLabel.textContent !== text) totalLabel.textContent = text;
+  }
+}
+
+const watched = new WeakSet<Element>();
+
+/** À chaque rendu de la fenêtre de confirmation : le paiement du module, tenu à jour. */
+export function displayTradeDialog(
+  root: HTMLElement,
+  props: TradeDialogProps,
+  api: TradeApi,
+  readContext: () => CurrencyContext,
+  localize: (key: string) => string,
+): void {
+  const content = root.querySelector('.window-content') ?? root;
+  const update = () => {
+    try {
+      renderPayment(root, props, api, readContext(), localize);
+    } catch (error) {
+      console.warn('cosmere-item-piles | fenêtre de confirmation laissée à Item Piles', error);
+    }
+  };
+  update();
+  if (watched.has(content)) return;
+  watched.add(content);
+  // Item Piles réécrit ses listes (quantité, prix choisi) : on refait les nôtres.
+  new MutationObserver((records) => {
+    const ours = records.every(
+      (record) =>
+        (record.target as Element).closest?.(`.${SHOWN}`) ||
+        [...record.addedNodes].every((node) => (node as Element).classList?.contains(SHOWN)),
+    );
+    if (!ours) update();
+  }).observe(content, { childList: true, subtree: true, characterData: true });
+}

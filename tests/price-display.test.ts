@@ -30,8 +30,8 @@ describe('valeur affichée à la place du prix d’Item Piles', () => {
   it('donne un libellé par objet échangé de la carte de chat, dans l’ordre du modèle', () => {
     const [big] = buildCurrencies('spheres', registry(), index());
     const texts = chatPriceTexts(context, [
-      { totalCurrencyCost: 750, finalPrices: [big!], buyerReceive: [{}, { contained: true }] },
-      { totalCurrencyCost: 62, finalPrices: [big!], buyerReceive: [{}] },
+      { totalCurrencyCost: 3.75, finalPrices: [big!], buyerReceive: [{}, { contained: true }] },
+      { totalCurrencyCost: 0.31, finalPrices: [big!], buyerReceive: [{}] },
     ]);
     expect(texts).toEqual(['150 mk', '12 mk 2 cp']);
   });

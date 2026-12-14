@@ -166,7 +166,7 @@ describe('monnaies dans Foundry', () => {
       currency: 'spheres',
       denomination: { primary: 'chip', secondary: 'ruby' },
     };
-    expect(data.ITEM_COST_TRANSFORMER({ system: { price } })).toBe(120); // 6 en base, en pièces de 0,05 (principale de la monnaie choisie).
+    expect(data.ITEM_COST_TRANSFORMER({ system: { price } })).toBe(0.06); // 6 en base, en pièces de 100 (principale de la monnaie choisie).
   });
 
   it('réapplique les monnaies dans Item Piles quand le MJ change de monnaie', async () => {

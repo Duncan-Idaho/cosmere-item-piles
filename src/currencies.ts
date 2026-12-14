@@ -204,9 +204,11 @@ export function formatValue(value: number, format: ValueFormat): string {
 
 /**
  * Les monnaies d'Item Piles pour une monnaie du système : un objet de monnaie du compendium par
- * entrée, de la plus forte à la plus faible. La monnaie principale d'Item Piles est la plus petite
- * pièce (taux 1, les autres en multiples entiers) et la dernière de la liste : Item Piles paie et
- * rend alors la monnaie en plus grosses pièces d'abord (`getPriceArray`, `getPaymentData`).
+ * entrée, de la plus forte à la plus faible. La monnaie principale d'Item Piles est la plus grosse
+ * pièce (taux 1, les autres en fractions) : avec plusieurs pièces de même valeur, une principale au
+ * plus petit taux ferait calculer Item Piles sans décimale, et son rendu de monnaie serait faux
+ * (`getDecimalDifferenceBetweenExchangeRates`, `getPaymentData` au tag 3.3.4). Les sphères échangées
+ * avec un marchand sont de toute façon décidées par le module (`payment.ts`).
  * L'abréviation, qu'Item Piles n'affiche que là où le module ne remplace pas son texte, dit la valeur
  * de la pièce (« 2 × 50 mk ») plutôt que le nom d'une couleur au hasard.
  */
@@ -220,17 +222,17 @@ export function buildCurrencies(
   if (!currencyId || !currency) return [];
   const items = valuedMoneyItems(currencyId, registry, index);
   if (!items.length) return [];
-  const smallest = items[items.length - 1]!.value;
+  const largest = items[0]!.value;
   const format = valueFormat(currencyId, registry, index, localize);
 
   return items.map(({ entry, value }, position) => ({
-    primary: position === items.length - 1,
+    primary: position === 0,
     type: 'item',
     name: entry.name,
     img: entry.img ?? '',
     abbreviation: `{#} ${format ? `× ${formatValue(value, format)}` : entry.name}`,
     data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
-    exchangeRate: clean(value / smallest),
+    exchangeRate: clean(value / largest),
   }));
 }
 
@@ -262,14 +264,24 @@ export function currenciesAreStale(
   });
 }
 
-/** La valeur de base de la monnaie principale retenue : celle de la plus petite pièce. */
+/** La valeur de base de la monnaie principale retenue : celle de la plus grosse pièce. */
 export function primaryBaseValue(
   currencyId: string | undefined,
   registry: CurrencyRegistry,
   index: Iterable<IndexEntry>,
 ): number {
   if (!currencyId || !registry[currencyId]) return 1;
-  return valuedMoneyItems(currencyId, registry, index).at(-1)?.value ?? 1;
+  return valuedMoneyItems(currencyId, registry, index)[0]?.value ?? 1;
+}
+
+/** La valeur de base de la plus petite pièce de la monnaie retenue : l'unité des arrondis. */
+export function smallestCoinValue(
+  currencyId: string | undefined,
+  registry: CurrencyRegistry,
+  index: Iterable<IndexEntry>,
+): number | undefined {
+  if (!currencyId || !registry[currencyId]) return undefined;
+  return valuedMoneyItems(currencyId, registry, index).at(-1)?.value;
 }
 
 /**
@@ -280,10 +292,14 @@ export function primaryBaseValue(
 export function makeCostTransformer(
   getRegistry: () => CurrencyRegistry,
   getPrimaryBase: () => number = () => 1,
+  getSmallest: () => number | undefined = getPrimaryBase,
 ) {
   return (item: unknown): number => {
     const price = (item as { system?: { price?: PriceData } } | undefined)?.system?.price;
-    return Math.ceil(clean(baseValue(price, getRegistry()) / (getPrimaryBase() || 1)));
+    const primary = getPrimaryBase() || 1;
+    const smallest = getSmallest() || primary;
+    const coins = Math.ceil(clean(baseValue(price, getRegistry()) / smallest));
+    return clean((coins * smallest) / primary);
   };
 }
 
@@ -297,7 +313,7 @@ export interface ListedCurrency {
 /**
  * Une liste de monnaies mélangée parmi les pièces de même valeur, de la plus forte à la plus faible :
  * Item Piles prend toujours la première de la liste à valeur égale, pour l'aperçu comme pour
- * l'échange. La monnaie principale reste la dernière des plus petites pièces.
+ * l'échange. La monnaie principale est la première des plus grosses pièces.
  */
 export function shuffleCurrencies<T extends ListedCurrency>(
   list: T[],
@@ -318,7 +334,7 @@ export function shuffleCurrencies<T extends ListedCurrency>(
   }
   return result.map((currency, position) => ({
     ...currency,
-    primary: position === result.length - 1,
+    primary: position === 0,
   }));
 }
 

@@ -1,7 +1,12 @@
 // Intégration du système Cosmere RPG 3.x à Item Piles, par son API publique
 // (`game.itempiles.API.addSystemIntegration`, `src/API/api.js` au tag 3.3.4).
 import { MODULE_ID } from './constants';
-import { buildCurrencies, makeCostTransformer, primaryBaseValue } from './currencies';
+import {
+  buildCurrencies,
+  makeCostTransformer,
+  primaryBaseValue,
+  smallestCoinValue,
+} from './currencies';
 import {
   loadIndex,
   readCurrencyContext,
@@ -85,6 +90,10 @@ export function buildIntegration(
       () => {
         const context = getCurrencies();
         return primaryBaseValue(context.currencyId, context.registry, context.index);
+      },
+      () => {
+        const context = getCurrencies();
+        return smallestCoinValue(context.currencyId, context.registry, context.index);
       },
     ),
     CURRENCIES: buildCurrencies(currencyId, registry, index, localize),
