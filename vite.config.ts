@@ -7,6 +7,7 @@ function moduleFiles() {
     'module.json',
     'README.md',
     'LICENSE',
+    'styles/cosmere-item-piles.css',
     ...readdirSync(new URL('./lang', import.meta.url)).map((file) => `lang/${file}`),
   ];
   return {

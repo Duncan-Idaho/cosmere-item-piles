@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,6 +26,10 @@ describe('module construit', () => {
     ]) {
       expect(existsSync(join(outDir, file)), file).toBe(true);
     }
+
+    const manifest = JSON.parse(readFileSync(join(outDir, 'module.json'), 'utf8'));
+    expect(manifest.styles).toEqual(['styles/cosmere-item-piles.css']);
+    expect(existsSync(join(outDir, manifest.styles[0]))).toBe(true);
 
     const hooks = new Map<string, () => void>();
     const register = (name: string, callback: () => void) => hooks.set(name, callback);
