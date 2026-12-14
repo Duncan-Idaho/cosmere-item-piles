@@ -37,7 +37,6 @@ const total = async (world: World, actor: string) => (await wallet(world, actor)
 export const amountScenarios: Scenario[] = [
   {
     name: 'montants en texte : ajouter, retirer, transférer',
-    knownIssue: '#26',
     async run(world) {
       const { big, small } = two(world);
       const from = await create(world, { name: 'source' });
@@ -59,7 +58,6 @@ export const amountScenarios: Scenario[] = [
   },
   {
     name: 'montants en texte : table aléatoire tirée vers un acteur',
-    knownIssue: '#26',
     async run(world) {
       const { big } = two(world);
       const actor = await create(world, { name: 'butin' });
