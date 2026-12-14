@@ -10,6 +10,7 @@ import {
   primaryBaseValue,
   smallestCoinValue,
   valueFormat,
+  type ValueFormat,
 } from './currencies';
 import type { CurrencyContext } from './currency-context';
 import { realisticPayment, type Holdings, type Payment, type PaymentCoin } from './payment';
@@ -175,7 +176,21 @@ const read = <T>(store: Readable<T> | undefined, fallback: T): T => {
   return value;
 };
 
-function coinLine(entry: CurrencyEntry, quantity: number, imageFirst: boolean): HTMLElement {
+/**
+ * Le libellé d'une ligne de sphères dans la fenêtre : « 1 <nom> (200 mk) », la valeur entre
+ * parenthèses étant celle de toutes les sphères de la ligne.
+ */
+export function coinLabel(
+  name: string,
+  quantity: number,
+  value: number | undefined,
+  format: ValueFormat | undefined,
+): string {
+  const label = `${quantity} ${name}`;
+  return value && format ? `${label} (${formatValue(quantity * value, format)})` : label;
+}
+
+function coinLine(text: string, source: string, imageFirst: boolean): HTMLElement {
   const line = document.createElement('div');
   line.style.display = 'flex';
   line.style.alignItems = 'center';
@@ -184,10 +199,10 @@ function coinLine(entry: CurrencyEntry, quantity: number, imageFirst: boolean): 
   container.style[imageFirst ? 'marginRight' : 'marginLeft'] = '0.25rem';
   const img = document.createElement('img');
   img.className = 'item-piles-img';
-  img.src = entry.img ?? '';
+  img.src = source;
   container.append(img);
   const label = document.createElement('span');
-  label.textContent = `${quantity} ${entry.name ?? ''}`;
+  label.textContent = text;
   line.append(...(imageFirst ? [container, label] : [label, container]));
   return line;
 }
@@ -231,12 +246,21 @@ function renderPayment(
   ] as HTMLElement[];
   if (!payLabel || !receiveLabel || !payColumn || !receiveColumn) return;
 
+  const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
+  const values = coinValues(context.registry, context.index);
+  const line = (uuid: string, n: number, imageFirst: boolean) => {
+    const entry = entries.get(uuid);
+    if (!entry) return undefined;
+    const text = coinLabel(entry.name ?? '', n, values.get(uuid), format);
+    return coinLine(text, entry.img ?? '', imageFirst);
+  };
+
   const shown = original.cloneNode(false) as HTMLElement;
   shown.classList.add(SHOWN);
   const pay = payColumn.cloneNode(false) as HTMLElement;
   for (const [uuid, n] of payment.given) {
-    const entry = entries.get(uuid);
-    if (entry) pay.append(coinLine(entry, n, true));
+    const element = line(uuid, n, true);
+    if (element) pay.append(element);
   }
   const receive = receiveColumn.cloneNode(false) as HTMLElement;
   // Les objets reçus, tels qu'Item Piles les affiche, sans sa monnaie.
@@ -252,8 +276,8 @@ function renderPayment(
     title.textContent = `${localize('ITEM-PILES.Applications.TradeMerchantItem.Change')}:`;
     receive.append(title);
     for (const [uuid, n] of payment.change) {
-      const entry = entries.get(uuid);
-      if (entry) receive.append(coinLine(entry, n, false));
+      const element = line(uuid, n, false);
+      if (element) receive.append(element);
     }
   }
   shown.append(payLabel.cloneNode(true), receiveLabel.cloneNode(true), pay, receive);
@@ -261,7 +285,6 @@ function renderPayment(
   original.after(shown);
 
   // Prix affichés en haut de la fenêtre : la valeur, par unité et pour la quantité.
-  const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
   const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
   if (!format) return;
   const unit = api.getPricesForItem(item.item, { seller, buyer, quantity: 1 })[

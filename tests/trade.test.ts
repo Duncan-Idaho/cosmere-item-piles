@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildCurrencies } from '../src/currencies';
 import type { CurrencyContext } from '../src/currency-context';
-import { rewriteTradePrices, type CurrencyEntry, type TradeApi } from '../src/trade';
+import { coinLabel, rewriteTradePrices, type CurrencyEntry, type TradeApi } from '../src/trade';
 import { fullSpheres, registry } from './fixtures/currencies';
 
 const context: CurrencyContext = {
@@ -89,5 +89,20 @@ describe('paiement réécrit avant qu’Item Piles ne l’applique', () => {
       finalPrices: [{ quantity: 2, isCurrency: false }],
     };
     expect(rewriteTradePrices(api, context, player, merchant, other)).toBe(false);
+  });
+});
+
+describe('libellés des sphères dans la fenêtre de confirmation', () => {
+  const format = { unit: 'mk', small: { value: 0.2, unit: 'cp' } };
+
+  it('donne la valeur de la ligne entre parenthèses', () => {
+    expect(coinLabel('Sphère A', 1, 200, format)).toBe('1 Sphère A (200 mk)');
+    expect(coinLabel('Sphère B', 30, 1, format)).toBe('30 Sphère B (30 mk)');
+    expect(coinLabel('Sphère C', 3, 0.2, format)).toBe('3 Sphère C (3 cp)');
+  });
+
+  it('sans valeur ni format, le nom seul', () => {
+    expect(coinLabel('Sphère A', 1, undefined, format)).toBe('1 Sphère A');
+    expect(coinLabel('Sphère A', 1, 200, undefined)).toBe('1 Sphère A');
   });
 });
