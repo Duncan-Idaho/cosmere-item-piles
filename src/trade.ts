@@ -187,7 +187,10 @@ export function coinLabel(
   format: ValueFormat | undefined,
 ): string {
   const label = `${quantity} ${name}`;
-  return value && format ? `${label} (${formatValue(quantity * value, format)})` : label;
+  // Espaces insécables : la valeur ne se coupe pas en fin de ligne.
+  const shown =
+    value && format ? formatValue(quantity * value, format).replace(/ /g, '\u00a0') : '';
+  return shown ? `${label} (${shown})` : label;
 }
 
 function coinLine(text: string, source: string, imageFirst: boolean): HTMLElement {

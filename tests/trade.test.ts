@@ -96,9 +96,10 @@ describe('libellés des sphères dans la fenêtre de confirmation', () => {
   const format = { unit: 'mk', small: { value: 0.2, unit: 'cp' } };
 
   it('donne la valeur de la ligne entre parenthèses', () => {
-    expect(coinLabel('Sphère A', 1, 200, format)).toBe('1 Sphère A (200 mk)');
-    expect(coinLabel('Sphère B', 30, 1, format)).toBe('30 Sphère B (30 mk)');
-    expect(coinLabel('Sphère C', 3, 0.2, format)).toBe('3 Sphère C (3 cp)');
+    expect(coinLabel('Sphère A', 1, 200, format)).toBe('1 Sphère A (200\u00a0mk)');
+    expect(coinLabel('Sphère B', 30, 1, format)).toBe('30 Sphère B (30\u00a0mk)');
+    expect(coinLabel('Sphère C', 3, 0.2, format)).toBe('3 Sphère C (3\u00a0cp)');
+    expect(coinLabel('Sphère D', 1, 12.4, format)).toBe('1 Sphère D (12\u00a0mk\u00a02\u00a0cp)');
   });
 
   it('sans valeur ni format, le nom seul', () => {
