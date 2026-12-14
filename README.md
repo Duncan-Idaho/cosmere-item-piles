@@ -31,13 +31,15 @@ Foundry 14 follows once the system supports it.
 
 ## Installation
 
-In Foundry, *Install Module*, then paste the manifest URL of the release you want:
+In Foundry, *Install Module*, then paste this manifest URL:
 
-- pre-release `v0.1.3`: `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/download/v0.1.3/module.json`
-- latest stable release (none yet): `https://github.com/Duncan-Idaho/cosmere-item-piles/releases/latest/download/module.json`
+`https://github.com/Duncan-Idaho/cosmere-item-piles/releases/latest/download/module.json`
 
-Requires Item Piles (3.3.4 or later) and the Cosmere RPG system (3.0.0 or later). Pre-releases are not offered by
-Foundry's update check: install the next one from its own manifest URL.
+To install a specific version instead, use the manifest URL of its tag, for example
+`https://github.com/Duncan-Idaho/cosmere-item-piles/releases/download/v0.1.3/module.json`. Foundry's update check
+offers the latest release in both cases.
+
+Requires Item Piles (3.3.4 or later) and the Cosmere RPG system (3.0.0 or later).
 
 ## Development
 
