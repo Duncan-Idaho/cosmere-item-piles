@@ -57,18 +57,14 @@ export const ITEMS_PACK = 'cosmere-rpg.items';
 /** Les champs de l'index du compendium dont dépend la reconnaissance des objets de monnaie. */
 export const INDEX_FIELDS = ['system.isMoney', 'system.price'];
 
-/**
- * Les pièces dont les règles font la référence des prix, par identifiant dans le compendium du système :
- * la monnaie principale d'Item Piles et la monnaie rendue en priorité parmi les pièces de même valeur.
- * Rien dans les données ne les distingue des autres.
- */
-export const REFERENCE_COINS = ['sehxreTsfKdN4lnZ'];
-
 /** Valeur du réglage qui laisse le module choisir la monnaie d'après le monde. */
 export const AUTO = 'auto';
 
+/** Préfixe des clés de traduction des abréviations de dénominations (`cp` pour `chip`). */
+export const UNIT_KEY = 'COSMERE_ITEM_PILES.Units';
+
 /** Arrondi qui efface les erreurs de virgule flottante des taux (0,2 × 3 = 0,6000000000000001). */
-function clean(value: number): number {
+export function clean(value: number): number {
   return Number(value.toPrecision(12));
 }
 
@@ -123,7 +119,7 @@ export function chooseCurrency(
   );
 }
 
-/** Les objets de monnaie d'une monnaie, avec leur valeur dans la dénomination de base. */
+/** Les objets de monnaie d'une monnaie, avec leur valeur dans la dénomination de base, du plus fort au plus faible. */
 function valuedMoneyItems(
   currencyId: string,
   registry: CurrencyRegistry,
@@ -135,49 +131,86 @@ function valuedMoneyItems(
     .sort(
       (a, b) =>
         b.value - a.value ||
-        Number(REFERENCE_COINS.includes(b.entry._id)) -
-          Number(REFERENCE_COINS.includes(a.entry._id)) ||
         (a.entry.sort ?? 0) - (b.entry.sort ?? 0) ||
         a.entry._id.localeCompare(b.entry._id),
     );
 }
 
-/**
- * La valeur de base de la monnaie principale d'Item Piles : celle d'un objet qui vaut exactement une
- * dénomination de base s'il y en a un, sinon celle de l'objet le plus proche.
- */
-function primaryValue(values: number[]): number | undefined {
-  if (!values.length) return undefined;
-  if (values.includes(1)) return 1;
-  return values.reduce((best, value) =>
-    Math.abs(Math.log(value)) < Math.abs(Math.log(best)) ? value : best,
-  );
+/** La valeur de base de chaque objet de monnaie de l'index, par UUID (toutes monnaies). */
+export function coinValues(
+  registry: CurrencyRegistry,
+  index: Iterable<IndexEntry>,
+): Map<string, number> {
+  const values = new Map<string, number>();
+  for (const entry of index) {
+    if (entry.system?.isMoney !== true) continue;
+    values.set(
+      entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}`,
+      baseValue(entry.system.price, registry),
+    );
+  }
+  return values;
+}
+
+/** Comment écrire une valeur : unité de la base (« mk »), et la plus petite pièce si elle a une abréviation. */
+export interface ValueFormat {
+  unit: string;
+  small?: { value: number; unit: string };
 }
 
 /**
- * La désignation d'un prix qui n'exige aucune pièce précise (le change est libre) : l'unité de la
- * dénomination de base pour la monnaie principale qui la vaut, le libellé d'une dénomination plus
- * petite pour la seule pièce qui la vaut. Sinon `undefined` : la pièce est désignée par son nom.
+ * Le format des valeurs d'une monnaie. L'unité de la base vient du registre, débarrassée de ses
+ * symboles (« mk ● » → « mk »). La plus petite pièce s'écrit à part (« 2 cp ») si elle vaut une
+ * fraction entière de la base et que sa dénomination a une abréviation traduite
+ * (`COSMERE_ITEM_PILES.Units.<dénomination>`) ; sinon la valeur s'écrit en décimales de la base.
  */
-function neutralName(
-  currency: CurrencyConfig,
-  value: number,
-  isPrimary: boolean,
-  isAlone: boolean,
-  localize: (key: string) => string,
-): string | undefined {
+export function valueFormat(
+  currencyId: string | undefined,
+  registry: CurrencyRegistry,
+  index: Iterable<IndexEntry>,
+  localize: (key: string) => string = (key) => key,
+): ValueFormat | undefined {
+  const currency = currencyId ? registry[currencyId] : undefined;
+  if (!currencyId || !currency) return undefined;
   const { primary } = currency.denominations;
-  if (isPrimary) return value === 1 ? primary.find((d) => d.base)?.unit : undefined;
-  if (value >= 1 || !isAlone) return undefined;
+  const unit = (primary.find((d) => d.base)?.unit ?? '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (!unit) return undefined;
 
-  const label = primary.find((d) => !d.base && d.conversionRate === value)?.label;
-  const name = label && localize(label);
-  return name === label ? undefined : name;
+  const values = valuedMoneyItems(currencyId, registry, index).map(({ value }) => value);
+  const smallest = values.length ? Math.min(...values) : undefined;
+  if (smallest === undefined || smallest >= 1 || !Number.isInteger(clean(1 / smallest))) {
+    return { unit };
+  }
+  const denomination = primary.find((d) => !d.base && d.conversionRate === smallest);
+  const key = denomination && `${UNIT_KEY}.${denomination.id}`;
+  const small = key && localize(key);
+  return small && small !== key ? { unit, small: { value: smallest, unit: small } } : { unit };
+}
+
+/** Une valeur de base écrite pour le joueur : « 150 mk », « 12 mk 2 cp », « 2 cp », « 0.25 bx ». */
+export function formatValue(value: number, format: ValueFormat): string {
+  const { unit, small } = format;
+  if (!small) return `${clean(value)} ${unit}`;
+
+  const perUnit = Math.round(1 / small.value);
+  const count = Math.round(clean(value / small.value));
+  const whole = Math.floor(count / perUnit);
+  const rest = count - whole * perUnit;
+  const parts = [];
+  if (whole || !rest) parts.push(`${whole} ${unit}`);
+  if (rest) parts.push(`${rest} ${small.unit}`);
+  return parts.join(' ');
 }
 
 /**
  * Les monnaies d'Item Piles pour une monnaie du système : un objet de monnaie du compendium par
- * entrée, de la plus forte à la plus faible, avec son taux par rapport à la monnaie principale.
+ * entrée, de la plus forte à la plus faible. La monnaie principale d'Item Piles est la plus grosse
+ * pièce (taux 1, les autres en fractions) : avec plusieurs pièces de même valeur, une principale au
+ * plus petit taux ferait calculer Item Piles sans décimale, et son rendu de monnaie serait faux
+ * (`getDecimalDifferenceBetweenExchangeRates`, `getPaymentData` au tag 3.3.4). Les sphères échangées
+ * avec un marchand sont de toute façon décidées par le module (`payment.ts`).
+ * L'abréviation, qu'Item Piles n'affiche que là où le module ne remplace pas son texte, dit la valeur
+ * de la pièce (« 2 × 50 mk ») plutôt que le nom d'une couleur au hasard.
  */
 export function buildCurrencies(
   currencyId: string | undefined,
@@ -188,67 +221,158 @@ export function buildCurrencies(
   const currency = currencyId ? registry[currencyId] : undefined;
   if (!currencyId || !currency) return [];
   const items = valuedMoneyItems(currencyId, registry, index);
-  const primary = primaryValue(items.map(({ value }) => value));
-  if (primary === undefined) return [];
+  if (!items.length) return [];
+  const largest = items[0]!.value;
+  const format = valueFormat(currencyId, registry, index, localize);
 
-  let primaryTaken = false;
-  return items.map(({ entry, value }) => {
-    const isPrimary = !primaryTaken && value === primary;
-    primaryTaken ||= isPrimary;
-    const isAlone = items.filter((other) => other.value === value).length === 1;
-    const neutral = neutralName(currency, value, isPrimary, isAlone, localize);
-    return {
-      primary: isPrimary,
-      type: 'item',
-      name: entry.name,
-      img: entry.img ?? '',
-      abbreviation: `{#} ${neutral ?? entry.name}`,
-      data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
-      exchangeRate: clean(value / primary),
-    };
-  });
+  return items.map(({ entry, value }, position) => ({
+    primary: position === 0,
+    type: 'item',
+    name: entry.name,
+    img: entry.img ?? '',
+    abbreviation: `{#} ${format ? `× ${formatValue(value, format)}` : entry.name}`,
+    data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
+    exchangeRate: clean(value / largest),
+  }));
+}
+
+interface StoredCurrency {
+  primary?: boolean;
+  exchangeRate?: number;
+  data?: { uuid?: string };
 }
 
 /**
  * Faut-il réécrire les monnaies d'Item Piles ? Oui si elles sont vides, ou si toutes viennent du
- * compendium et qu'une au moins est d'une autre monnaie que la cible. Une liste que le MJ a réduite
- * ou complétée de ses objets reste la sienne.
+ * compendium et qu'elles diffèrent de la cible : autre monnaie, autres taux ou autre monnaie
+ * principale (mondes réglés par une version précédente). Une liste que le MJ a réduite ou complétée
+ * de ses objets reste la sienne.
  */
 export function currenciesAreStale(
-  stored: { data?: { uuid?: string } }[],
+  stored: StoredCurrency[],
   target: ItemPilesCurrency[],
   managed: ItemPilesCurrency[],
 ): boolean {
   if (!target.length) return false;
-  const targetUuids = new Set<string | undefined>(target.map(({ data }) => data.uuid));
+  if (!stored.length) return true;
   const managedUuids = new Set<string | undefined>(managed.map(({ data }) => data.uuid));
-  return (
-    !stored.length ||
-    (stored.every(({ data }) => managedUuids.has(data?.uuid)) &&
-      stored.some(({ data }) => !targetUuids.has(data?.uuid)))
-  );
+  if (!stored.every(({ data }) => managedUuids.has(data?.uuid))) return false;
+  const byUuid = new Map(target.map((currency) => [currency.data.uuid, currency]));
+  return stored.some(({ data, exchangeRate, primary }) => {
+    const wanted = byUuid.get(data?.uuid ?? '');
+    return !wanted || wanted.exchangeRate !== exchangeRate || wanted.primary !== !!primary;
+  });
 }
 
-/** La valeur de base de la monnaie principale retenue (1 dans les monnaies du système). */
+/** La valeur de base de la monnaie principale retenue : celle de la plus grosse pièce. */
 export function primaryBaseValue(
   currencyId: string | undefined,
   registry: CurrencyRegistry,
   index: Iterable<IndexEntry>,
 ): number {
   if (!currencyId || !registry[currencyId]) return 1;
-  return primaryValue(valuedMoneyItems(currencyId, registry, index).map(({ value }) => value)) ?? 1;
+  return valuedMoneyItems(currencyId, registry, index)[0]?.value ?? 1;
+}
+
+/** La valeur de base de la plus petite pièce de la monnaie retenue : l'unité des arrondis. */
+export function smallestCoinValue(
+  currencyId: string | undefined,
+  registry: CurrencyRegistry,
+  index: Iterable<IndexEntry>,
+): number | undefined {
+  if (!currencyId || !registry[currencyId]) return undefined;
+  return valuedMoneyItems(currencyId, registry, index).at(-1)?.value;
 }
 
 /**
  * L'`ITEM_COST_TRANSFORMER` d'Item Piles : le prix d'un objet (document ou données brutes) exprimé en
- * monnaie principale d'Item Piles, à partir de sa valeur dans la dénomination de base.
+ * monnaie principale d'Item Piles, arrondi à la plus petite pièce supérieure. Un prix non nul plus
+ * petit que la plus petite pièce en coûte donc une (Item Piles le compterait sinon gratuit).
  */
 export function makeCostTransformer(
   getRegistry: () => CurrencyRegistry,
   getPrimaryBase: () => number = () => 1,
+  getSmallest: () => number | undefined = getPrimaryBase,
 ) {
   return (item: unknown): number => {
     const price = (item as { system?: { price?: PriceData } } | undefined)?.system?.price;
-    return clean(baseValue(price, getRegistry()) / (getPrimaryBase() || 1));
+    const primary = getPrimaryBase() || 1;
+    const smallest = getSmallest() || primary;
+    const coins = Math.ceil(clean(baseValue(price, getRegistry()) / smallest));
+    return clean((coins * smallest) / primary);
   };
+}
+
+/** Une monnaie telle qu'Item Piles la range dans une liste ou un paiement. */
+export interface ListedCurrency {
+  primary?: boolean;
+  exchangeRate: number;
+  data?: { uuid?: string };
+}
+
+/**
+ * Une liste de monnaies mélangée parmi les pièces de même valeur, de la plus forte à la plus faible :
+ * Item Piles prend toujours la première de la liste à valeur égale, pour l'aperçu comme pour
+ * l'échange. La monnaie principale est la première des plus grosses pièces.
+ */
+export function shuffleCurrencies<T extends ListedCurrency>(
+  list: T[],
+  random: () => number = Math.random,
+): T[] {
+  const sorted = [...list].sort((a, b) => b.exchangeRate - a.exchangeRate);
+  const result: T[] = [];
+  for (let start = 0; start < sorted.length;) {
+    let end = start;
+    while (end < sorted.length && sorted[end]!.exchangeRate === sorted[start]!.exchangeRate) end++;
+    const group = sorted.slice(start, end);
+    for (let i = group.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [group[i], group[j]] = [group[j]!, group[i]!];
+    }
+    result.push(...group);
+    start = end;
+  }
+  return result.map((currency, position) => ({
+    ...currency,
+    primary: position === 0,
+  }));
+}
+
+/**
+ * La liste d'un marchand est-elle un mélange de la référence (même pièces, mêmes taux, de la plus
+ * forte à la plus faible) ? Sinon, c'est le MJ qui l'a configurée et le module n'y touche pas.
+ */
+export function isShuffleOf(stored: ListedCurrency[], reference: ListedCurrency[]): boolean {
+  if (!reference.length || stored.length !== reference.length) return false;
+  const key = ({ data, exchangeRate }: ListedCurrency) => `${data?.uuid}|${exchangeRate}`;
+  const keys = (list: ListedCurrency[]) => list.map(key).sort().join('\n');
+  const descending = stored.every(
+    (currency, i) => i === 0 || stored[i - 1]!.exchangeRate >= currency.exchangeRate,
+  );
+  return descending && keys(stored) === keys(reference);
+}
+
+/** Les informations de prix d'un échange, telles qu'Item Piles les garde dans sa carte de chat. */
+export interface TradePriceInformation {
+  totalCurrencyCost?: number;
+  finalPrices?: ListedCurrency[];
+  buyerChange?: ListedCurrency[];
+}
+
+/**
+ * La valeur de base d'un échange de la carte de chat : son coût total en monnaie principale, converti
+ * par la valeur d'une pièce connue de l'échange (une carte écrite avec d'autres taux reste juste).
+ */
+export function tradeValue(
+  information: TradePriceInformation,
+  values: Map<string, number>,
+): number | undefined {
+  const total = Number(information.totalCurrencyCost);
+  if (!Number.isFinite(total) || total <= 0) return undefined;
+  const prices = [...(information.finalPrices ?? []), ...(information.buyerChange ?? [])];
+  for (const price of prices) {
+    const value = price.data?.uuid ? values.get(price.data.uuid) : undefined;
+    if (value && price.exchangeRate > 0) return clean((total * value) / price.exchangeRate);
+  }
+  return undefined;
 }

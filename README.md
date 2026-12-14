@@ -23,8 +23,11 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
 - currencies taken from the system's currency registry (spheres for Stormlight, the right coins for Mistborn), with a
   world setting for the GM when several are possible (automatic by default: the currency the world's money items
   use most);
-- prices read in the unit of the system's base denomination (the mark of the Stormlight spheres), not in the name of a
-  particular gem; any coin pays, and change is given;
+- prices shown as a value ("150 mk", "12 mk 2 cp") in the merchant list, the trade window and the chat, not in the
+  name of a particular gem; prices round up to the smallest coin;
+- realistic coins in merchant trades: the payer hands over the fewest coins (exact amount when sensible, otherwise a
+  larger coin rather than a pile of small ones), change comes back in the largest coins, and coins of equal value come
+  in random colours, drawn in advance so that the trade window shows exactly the coins exchanged;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.
