@@ -96,18 +96,21 @@ on.call(
   },
 );
 
+// La fenêtre est rendue en deux temps (Svelte, puis la fenêtre Foundry) : on attend qu'elle soit en
+// place dans la page, retrouvée par son identifiant.
 on.call(
   Hooks,
   'renderTradeMerchantItemDialog',
-  (app: { id?: string; options?: { svelte?: { props?: TradeDialogProps } } }, html: unknown) => {
+  (app: { id?: string; options?: { svelte?: { props?: TradeDialogProps } } }) => {
     const itempiles = api();
-    const root =
-      (html as { 0?: HTMLElement })?.[0] ??
-      (html instanceof HTMLElement ? html : undefined) ??
-      (app.id ? document.getElementById(app.id) : null);
     const props = app.options?.svelte?.props;
-    if (!itempiles || !root || !props) return;
+    if (!itempiles || !props || !app.id) return;
     const localize = (key: string) => foundryGame().i18n?.localize(key) ?? key;
-    displayTradeDialog(root, props, itempiles, currencyContext, localize);
+    const show = () => {
+      const root = document.getElementById(app.id!);
+      if (root) displayTradeDialog(root, props, itempiles, currencyContext, localize);
+    };
+    setTimeout(show, 0);
+    setTimeout(show, 100);
   },
 );
