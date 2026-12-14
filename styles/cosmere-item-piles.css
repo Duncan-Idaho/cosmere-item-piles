@@ -1,9 +1,7 @@
-/* Carte de chat d'un échange chez un marchand (Item Piles) : marchand, icône et acheteur sur une
-   ligne. Le reset de Foundry met les images en bloc. Les autres cartes d'Item Piles ne sont pas
-   visées : échange entre joueurs (séparateur en bas) et dons ou butin (flèche). */
-.item-piles-chat-card
-  .item-piles-chat-card-title:not(.item-piles-bottom-divider)
-  > p:has(> .fa-handshake) {
+/* En-tête des cartes de chat d'Item Piles (marchand, échange, don, butin) : images et icône sur une
+   ligne. Le reset de Foundry met les images en bloc. Le paragraphe du message, sans image, n'est pas
+   visé. */
+.item-piles-chat-card .item-piles-chat-card-title > p:has(> img) {
   display: flex;
   align-items: center;
   justify-content: center;
