@@ -46,13 +46,16 @@ on.call(Hooks, 'item-piles-openInterface', (_app: unknown, merchant: object) => 
   if (itempiles && merchant) void prepareMerchant(itempiles, merchant);
 });
 
-// Après chaque échange, un nouveau tirage, par le MJ actif seulement (le hook est appelé partout).
-on.call(Hooks, 'item-piles-tradeItems', (sellerUuid: string, buyerUuid: string) => {
+// Après chaque échange, un nouveau tirage, par le MJ actif seulement (le hook est appelé partout,
+// avec les documents du vendeur et de l'acheteur, ou leurs UUID).
+on.call(Hooks, 'item-piles-tradeItems', (seller: unknown, buyer: unknown) => {
   const itempiles = api();
   const { user, users } = foundryGame();
   if (!itempiles || !user?.id || users?.activeGM?.id !== user.id) return;
-  for (const uuid of [sellerUuid, buyerUuid]) {
-    const document = fromUuidSync(uuid) as { actor?: object } | null;
+  for (const party of [seller, buyer]) {
+    const document = (typeof party === 'string' ? fromUuidSync(party) : party) as {
+      actor?: object;
+    } | null;
     const actor = document?.actor ?? document;
     if (actor) void shuffleMerchant(itempiles, actor);
   }
