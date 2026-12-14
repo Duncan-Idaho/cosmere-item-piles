@@ -11,7 +11,7 @@ import {
 import { registerSheetOverrides, type ItemPilesSheetApi } from './sheets';
 
 /** À augmenter à chaque changement de la configuration : Item Piles réapplique alors ses défauts. */
-export const INTEGRATION_VERSION = '1.2.0';
+export const INTEGRATION_VERSION = '1.3.0';
 
 const NO_CURRENCY: CurrencyContext = { registry: {}, index: [], currencyId: undefined };
 

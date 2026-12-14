@@ -114,7 +114,7 @@ describe('intégration Item Piles', () => {
     expect(ITEM_COST_TRANSFORMER).toBeTypeOf('function');
   });
 
-  it('a une version supérieure à celle sans monnaies, pour qu’Item Piles réapplique ses défauts', () => {
-    expect(INTEGRATION_VERSION).toBe('1.2.0');
+  it('a une version supérieure à celle des taux en marques, pour qu’Item Piles réapplique ses défauts', () => {
+    expect(INTEGRATION_VERSION).toBe('1.3.0');
   });
 });

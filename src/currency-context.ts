@@ -1,6 +1,7 @@
 // Le lien entre les monnaies (fonctions pures de `currencies.ts`) et Foundry : registre du système,
 // index du compendium, réglage du MJ, objets du monde.
 import { MODULE_ID } from './constants';
+import { shuffleMerchant, type MerchantApi } from './merchants';
 import {
   AUTO,
   INDEX_FIELDS,
@@ -40,13 +41,14 @@ interface LooseGame {
   };
   items?: Iterable<LooseItem>;
   actors?: Iterable<{ items?: Iterable<LooseItem> }>;
+  scenes?: Iterable<{ tokens?: Iterable<{ actorLink?: boolean; actor?: object | null }> }>;
   settings?: {
     register(namespace: string, key: string, data: object): void;
     get(namespace: string, key: string): unknown;
   };
   itempiles?: {
-    API: {
-      CURRENCIES?: { data?: { uuid?: string } }[];
+    API: Partial<MerchantApi> & {
+      CURRENCIES?: { data?: { uuid?: string }; exchangeRate?: number }[];
       setCurrencies(currencies: object[]): Promise<unknown>;
       setSecondaryCurrencies(currencies: object[]): Promise<unknown>;
     };
@@ -136,8 +138,38 @@ export async function applyCurrencies(): Promise<void> {
     const item = (await fromUuid(currency.data.uuid)) as { toObject(): object } | null;
     if (item) currency.data.item = item.toObject();
   }
+  const previous = [...(itempiles.API.CURRENCIES ?? [])];
   await itempiles.API.setCurrencies(currencies);
   await itempiles.API.setSecondaryCurrencies([]);
+  await redrawMerchants(previous as MerchantApi['CURRENCIES']);
+}
+
+/** Les marchands du monde : acteurs, et acteurs des jetons non liés de toutes les scènes. */
+function worldMerchants(): object[] {
+  const { actors, scenes } = foundryGame();
+  const merchants: object[] = [...(actors ?? [])];
+  for (const scene of scenes ?? []) {
+    for (const token of scene.tokens ?? []) {
+      if (!token.actorLink && token.actor) merchants.push(token.actor);
+    }
+  }
+  return merchants;
+}
+
+/**
+ * Les marchands tirés dans l'ancienne liste du monde gardent sinon d'anciens taux : un nouveau tirage
+ * dans la nouvelle. Ceux que le MJ a configurés ne changent pas.
+ */
+async function redrawMerchants(previous: MerchantApi['CURRENCIES']): Promise<void> {
+  const api = foundryGame().itempiles?.API as MerchantApi | undefined;
+  if (!previous.length || !api?.isItemPileMerchant || !api.getActorCurrencies) return;
+  for (const merchant of worldMerchants()) {
+    try {
+      await shuffleMerchant(api, merchant, { reference: previous });
+    } catch (error) {
+      console.warn(`${MODULE_ID} | marchand non mis à jour`, error);
+    }
+  }
 }
 
 /** Au chargement : répare des monnaies vides, ou celles d'une autre monnaie que celle du monde. */

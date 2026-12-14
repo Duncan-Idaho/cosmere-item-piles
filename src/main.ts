@@ -1,5 +1,12 @@
-import { addIndexFields, loadIndex, registerCurrencySetting } from './currency-context';
+import {
+  addIndexFields,
+  loadIndex,
+  readCurrencyContext,
+  registerCurrencySetting,
+} from './currency-context';
 import { completeItemPilesIntegration, registerItemPilesIntegration } from './item-piles';
+import { prepareMerchant, shuffleMerchant, type MerchantApi } from './merchants';
+import { displayChatMessage, displayMerchantItem } from './price-display';
 
 Hooks.once('init', addIndexFields);
 Hooks.once('setup', () => {
@@ -7,8 +14,57 @@ Hooks.once('setup', () => {
   void loadIndex();
 });
 
-// `item-piles-ready` : hook d'Item Piles, inconnu des types de Foundry.
-(Hooks.once as (hook: string, callback: () => void) => void).call(Hooks, 'item-piles-ready', () => {
+// Hooks d'Item Piles, inconnus des types de Foundry.
+const on = Hooks.on as (hook: string, callback: (...args: never[]) => unknown) => number;
+const once = Hooks.once as (hook: string, callback: () => void) => number;
+
+interface LooseGame {
+  user?: { id?: string };
+  users?: { activeGM?: { id?: string } | null };
+  itempiles?: { API: MerchantApi & Parameters<typeof displayMerchantItem>[2] };
+}
+const foundryGame = () => game as unknown as LooseGame;
+const api = () => foundryGame().itempiles?.API;
+
+// Le contexte des monnaies, relu au plus une fois par seconde : une fenêtre de marchand rend une ligne
+// par objet.
+let cached: { at: number; context: ReturnType<typeof readCurrencyContext> } | undefined;
+function currencyContext() {
+  const now = Date.now();
+  if (!cached || now - cached.at > 1000) cached = { at: now, context: readCurrencyContext() };
+  return cached.context;
+}
+
+once.call(Hooks, 'item-piles-ready', () => {
   registerItemPilesIntegration();
   void completeItemPilesIntegration();
+});
+
+// Un premier tirage des monnaies à l'ouverture d'un marchand qui n'en a pas encore.
+on.call(Hooks, 'item-piles-openInterface', (_app: unknown, merchant: object) => {
+  const itempiles = api();
+  if (itempiles && merchant) void prepareMerchant(itempiles, merchant);
+});
+
+// Après chaque échange, un nouveau tirage, par le MJ actif seulement (le hook est appelé partout).
+on.call(Hooks, 'item-piles-tradeItems', (sellerUuid: string, buyerUuid: string) => {
+  const itempiles = api();
+  const { user, users } = foundryGame();
+  if (!itempiles || !user?.id || users?.activeGM?.id !== user.id) return;
+  for (const uuid of [sellerUuid, buyerUuid]) {
+    const document = fromUuidSync(uuid) as { actor?: object } | null;
+    const actor = document?.actor ?? document;
+    if (actor) void shuffleMerchant(itempiles, actor);
+  }
+});
+
+on.call(Hooks, 'item-piles-renderMerchantItem', (element: HTMLElement, item: object) => {
+  const itempiles = api();
+  if (!itempiles || !element) return;
+  const windows = Object.values(ui.windows) as unknown as Parameters<typeof displayMerchantItem>[4];
+  displayMerchantItem(element, item, itempiles, currencyContext, windows);
+});
+
+on.call(Hooks, 'renderChatMessageHTML', (message: object, html: HTMLElement) => {
+  if (html instanceof HTMLElement) displayChatMessage(message, html, currencyContext);
 });

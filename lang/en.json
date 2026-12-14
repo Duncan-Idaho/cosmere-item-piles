@@ -7,6 +7,9 @@
         "Hint": "Currency Item Piles uses for prices and merchants. Automatic: the only one the system offers, or else the one the world's money items use most. Changing it replaces the currencies in Item Piles' settings.",
         "Auto": "Automatic"
       }
+    },
+    "Units": {
+      "chip": "cp"
     }
   }
 }
