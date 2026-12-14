@@ -22,3 +22,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      # Le contrat avec Item Piles : son code, à la version figée par tests/contract/item-piles.json.
+      - run: npm run test:contract

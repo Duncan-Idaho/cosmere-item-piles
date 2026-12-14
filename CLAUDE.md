@@ -41,11 +41,17 @@ npm run build      # le module, dans dist/
 npm run typecheck
 npm run lint       # npm run format pour corriger
 npm test
+npm run test:contract   # le code d'Item Piles à la version figée
+npm run bench           # en jeu, dans l'instance de test : bench/README.md
 ```
 
 - Vite, une entrée (`src/main.ts`) ; `dist/` est le dossier du module.
 - Tests Vitest dans `tests/**/*.test.ts` ; `tests/build.test.ts` construit le module et le charge avec une doublure.
 - Textes de l'interface dans `lang/en.json` et `lang/fr.json`, mêmes clés (`tests/lang.test.ts`).
+
+## Nouvelle version d'Item Piles ou du système
+
+Contrat puis banc en jeu, avant de monter la version figée : marche à suivre dans `bench/README.md`.
 
 ## Essai dans Foundry
 

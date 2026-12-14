@@ -58,4 +58,6 @@ npm run build      # the module, in dist/
 npm run typecheck
 npm run lint
 npm test           # Vitest, also in CI
+npm run test:contract   # against the pinned Item Piles sources, also in CI
+npm run bench      # in game, needs your own Foundry instance: bench/README.md (in French)
 ```

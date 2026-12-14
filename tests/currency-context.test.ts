@@ -257,3 +257,57 @@ describe('réglage de la réserve limitée', () => {
     expect(readCurrencyContext().limitedChange).toBe(true);
   });
 });
+
+describe('marchands au changement de monnaie', () => {
+  // L'ancienne liste du monde (sphères) et des marchands : des acteurs dont un réglé par le MJ, un
+  // jeton non lié et un jeton lié (déjà compté parmi les acteurs).
+  function stubMerchants() {
+    const previous = buildCurrencies('spheres', registry(), index());
+    const { API } = stubFoundry({ setting: 'boxings', stored: previous });
+    const actor = { name: 'acteur' };
+    const unlinked = { name: 'jeton non lié' };
+    const custom = { name: 'réglé par le MJ' };
+    vi.stubGlobal('game', {
+      ...game,
+      actors: [actor, custom],
+      scenes: [
+        {
+          tokens: [
+            { actorLink: false, actor: unlinked },
+            { actorLink: true, actor: { name: 'jeton lié' } },
+            { actorLink: false, actor: null },
+          ],
+        },
+        {},
+      ],
+    });
+    const updateItemPile = vi.fn<(target: object, data: object) => Promise<void>>(async () => {});
+    Object.assign(API, {
+      isItemPileMerchant: () => true,
+      getActorCurrencies: (target: object) => (target === custom ? previous.slice(0, 2) : previous),
+      updateItemPile,
+      setCurrencies: vi.fn(async (currencies: object[]) => {
+        API.CURRENCIES = currencies;
+      }),
+    });
+    return { actor, unlinked, updateItemPile };
+  }
+
+  it('retire dans la nouvelle monnaie les marchands tirés dans l’ancienne', async () => {
+    const { actor, unlinked, updateItemPile } = stubMerchants();
+    await applyCurrencies();
+    expect(updateItemPile.mock.calls.map(([target]) => target)).toEqual([actor, unlinked]);
+    const [, data] = updateItemPile.mock.calls[0]!;
+    expect((data as { overrideCurrencies: object[] }).overrideCurrencies).toHaveLength(7);
+  });
+
+  it('un marchand qui échoue n’arrête pas les autres', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { updateItemPile } = stubMerchants();
+    updateItemPile.mockRejectedValueOnce(new Error('refus'));
+    await applyCurrencies();
+    expect(updateItemPile).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
