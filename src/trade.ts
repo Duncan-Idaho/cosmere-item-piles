@@ -261,7 +261,9 @@ function renderPayment(
   const shown = original.cloneNode(false) as HTMLElement;
   shown.classList.add(SHOWN);
   const pay = payColumn.cloneNode(false) as HTMLElement;
-  for (const [uuid, n] of payment.given) {
+  const largestFirst = (coins: Map<string, number>) =>
+    [...coins].sort(([a], [b]) => (values.get(b) ?? 0) - (values.get(a) ?? 0));
+  for (const [uuid, n] of largestFirst(payment.given)) {
     const element = line(uuid, n, true);
     if (element) pay.append(element);
   }
@@ -278,7 +280,7 @@ function renderPayment(
     title.style.marginTop = '0.5rem';
     title.textContent = `${localize('ITEM-PILES.Applications.TradeMerchantItem.Change')}:`;
     receive.append(title);
-    for (const [uuid, n] of payment.change) {
+    for (const [uuid, n] of largestFirst(payment.change)) {
       const element = line(uuid, n, false);
       if (element) receive.append(element);
     }
