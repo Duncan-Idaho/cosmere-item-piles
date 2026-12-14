@@ -10,6 +10,7 @@
     "requires": [{ "id": "item-piles", "type": "module", "compatibility": { "minimum": "3.3.4" } }]
   },
   "esmodules": ["cosmere-item-piles.js"],
+  "styles": ["styles/cosmere-item-piles.css"],
   "languages": [
     { "lang": "en", "name": "English", "path": "lang/en.json" },
     { "lang": "fr", "name": "Français", "path": "lang/fr.json" }
