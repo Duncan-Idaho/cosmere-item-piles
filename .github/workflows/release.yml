@@ -1,6 +1,6 @@
 name: Release
 
-# Une release ou une pré-release publiée sur GitHub : le module est construit au tag, puis attaché.
+# Une release publiée sur GitHub : le module est construit au tag, puis attaché.
 on:
   release:
     types: [published]

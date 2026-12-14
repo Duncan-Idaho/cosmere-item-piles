@@ -13,9 +13,10 @@ Ce fichier est importé par le `CLAUDE.md` du dépôt (ligne `@.claude/contract.
 
 ## Livraison
 
-Une session livre jusqu'à la préproduction : PR vers `main`, fusion, et au besoin une **pré-release** GitHub (publiée,
-l'Action `release.yml` y attache `module.json` et `module.zip`). Une release stable n'est publiée que sur demande de
-l'humain. Rien n'est publié sur foundryvtt.com.
+Une session livre jusqu'à la préproduction : PR vers `main` et fusion. Une publication est toujours une **release
+stable** GitHub, publiée seulement sur demande de l'humain :
+`gh release create <tag> --target main --title <tag> --generate-notes` (l'Action `release.yml` y attache `module.json`
+et `module.zip`). Elle devient « latest », que Foundry propose à la mise à jour. Rien n'est publié sur foundryvtt.com.
 
 ## Validation
 
