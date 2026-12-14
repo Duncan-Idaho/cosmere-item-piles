@@ -28,6 +28,8 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
 - realistic coins in merchant trades: the payer hands over the fewest coins (exact amount when sensible, otherwise a
   larger coin rather than a pile of small ones), change comes back in the largest coins, and coins of equal value come
   in random colours, drawn in advance so that the trade window shows exactly the coins exchanged;
+- optional (world setting, off by default): a merchant with limited currencies only gives back the coins it owns; when
+  it cannot give all the change, the trade window warns the buyer of the exact loss before they confirm;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.

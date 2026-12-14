@@ -5,7 +5,8 @@
 // avec une grosse pièce plutôt qu'en vidant ses petites. La monnaie est rendue en plus grosses pièces
 // d'abord, en prenant à valeur égale la première pièce de la liste du marchand (mélangée à l'avance :
 // couleurs au hasard, mais connues avant l'échange). Si celui qui rend la monnaie n'a pas les pièces,
-// elles sont créées, comme le fait Item Piles (une réserve réaliste est l'objet de l'issue #18).
+// elles sont créées, comme le fait Item Piles, sauf avec une réserve limitée (`limitChange`) : il ne
+// rend alors que ce qu'il a, et le payeur donne la combinaison qui lui fait perdre le moins.
 
 /** Une pièce de la liste du marchand : identifiant et valeur en plus petites pièces (entier). */
 export interface PaymentCoin {
@@ -24,6 +25,8 @@ export interface PaymentInput {
   payer: Holdings;
   /** Celui qui reçoit le paiement et rend la monnaie. */
   receiver: Holdings;
+  /** La monnaie rendue se limite à ce que possède `receiver` : rien n'est créé. */
+  limitChange?: boolean;
 }
 
 export interface Payment {
@@ -31,6 +34,8 @@ export interface Payment {
   given: Map<string, number>;
   /** Pièces rendues au payeur. */
   change: Map<string, number>;
+  /** Ce que le payeur perd, faute de monnaie à lui rendre, en plus petites pièces (absent : rien). */
+  lost?: number;
 }
 
 /** Au-delà, le calcul serait trop lourd : on laisse Item Piles faire. */
@@ -75,9 +80,11 @@ const total = (map: Map<string, number>) => [...map.values()].reduce((sum, n) =>
  * (sac à dos borné, découpé en puissances de deux). Renvoie le nombre de pièces par montant et de quoi
  * retrouver combien de pièces de chaque valeur.
  */
-function fewestCoins(stock: Map<number, number>, limit: number) {
+function fewestCoins(stock: Map<number, number>, limit: number, preferLarger = false) {
   const items: { units: number; coins: number }[] = [];
-  for (const [units, available] of stock) {
+  // `stock` va des plus grosses aux plus petites. À nombre égal, la dernière pièce traitée
+  // l'emporte : en les prenant à l'envers, on préfère les plus grosses.
+  for (const [units, available] of preferLarger ? [...stock].reverse() : stock) {
     let left = Math.min(available, Math.floor(limit / units));
     for (let chunk = 1; left > 0; chunk *= 2) {
       const take = Math.min(chunk, left);
@@ -92,7 +99,7 @@ function fewestCoins(stock: Map<number, number>, limit: number) {
     const cost = item.units * item.coins;
     for (let x = limit; x >= cost; x--) {
       const candidate = best[x - cost]! + item.coins;
-      if (candidate < best[x]!) {
+      if (preferLarger ? candidate <= best[x]! && candidate < Infinity : candidate < best[x]!) {
         best[x] = candidate;
         taken[i * (limit + 1) + x] = 1;
       }
@@ -113,6 +120,18 @@ function fewestCoins(stock: Map<number, number>, limit: number) {
   return { best, rebuild };
 }
 
+/** Le nombre de pièces possédées par valeur, de la plus forte à la plus faible. */
+function stockOf(coins: PaymentCoin[], holdings: Holdings) {
+  const stock = new Map<number, number>();
+  for (const units of valuesOf(coins)) {
+    const n = coins
+      .filter((coin) => coin.units === units)
+      .reduce((sum, coin) => sum + count(holdings, coin.key), 0);
+    if (n > 0) stock.set(units, n);
+  }
+  return stock;
+}
+
 /** Les pièces données, par valeur, réparties entre les couleurs du payeur dans l'ordre de la liste. */
 function pickCoins(byValue: Map<number, number>, coins: PaymentCoin[], payer: Holdings) {
   const given = new Map<string, number>();
@@ -127,12 +146,28 @@ function pickCoins(byValue: Map<number, number>, coins: PaymentCoin[], payer: Ho
   return given;
 }
 
+/**
+ * La monnaie qu'une réserve peut rendre sans rien créer : pour chaque somme due, le plus grand montant
+ * qu'elle sait composer sans la dépasser, en le moins de pièces.
+ */
+function changeFromReserve(coins: PaymentCoin[], reserve: Holdings, limit: number) {
+  const { best, rebuild } = fewestCoins(stockOf(coins, reserve), limit, true);
+  const reachable = new Int32Array(limit + 1);
+  for (let x = 1; x <= limit; x++) reachable[x] = best[x] === Infinity ? reachable[x - 1]! : x;
+  return {
+    amount: (due: number) => reachable[due]!,
+    count: (amount: number) => best[amount]!,
+    pick: (amount: number) => pickCoins(rebuild(amount), coins, reserve),
+  };
+}
+
 /** Les pièces échangées pour `price`, ou `undefined` si le payeur ne peut pas payer. */
 export function realisticPayment({
   price,
   coins,
   payer,
   receiver,
+  limitChange = false,
 }: PaymentInput): Payment | undefined {
   if (!Number.isInteger(price) || price < 0 || !coins.length) return undefined;
   if (price === 0) return { given: new Map(), change: new Map() };
@@ -141,11 +176,7 @@ export function realisticPayment({
   if (payer === 'infinite')
     return { given: makeChange(price, coins, 'infinite'), change: new Map() };
 
-  const stock = new Map<number, number>();
-  for (const coin of coins) {
-    const n = count(payer, coin.key);
-    if (n > 0) stock.set(coin.units, (stock.get(coin.units) ?? 0) + n);
-  }
+  const stock = stockOf(coins, payer);
   if (!stock.size) return undefined;
 
   // Un paiement sans pièce superflue dépasse le prix de moins que sa plus grosse pièce.
@@ -153,13 +184,30 @@ export function realisticPayment({
   if (limit > MAX_UNITS) return undefined;
   const { best, rebuild } = fewestCoins(stock, limit);
 
-  let choice: { amount: number; cost: number; change: Map<string, number> } | undefined;
+  const reserve =
+    limitChange && receiver !== 'infinite'
+      ? changeFromReserve(coins, receiver, limit - price)
+      : undefined;
+
+  // La moindre perte, puis le moins de pièces échangées, puis le moins de monnaie rendue.
+  let choice: { amount: number; returned: number; lost: number; cost: number } | undefined;
   for (let amount = price; amount <= limit; amount++) {
     if (best[amount] === Infinity) continue;
-    const change = makeChange(amount - price, coins, receiver);
-    const cost = best[amount]! + total(change);
-    if (!choice || cost < choice.cost) choice = { amount, cost, change };
+    const due = amount - price;
+    const returned = reserve ? reserve.amount(due) : due;
+    const lost = due - returned;
+    const cost =
+      best[amount]! +
+      (reserve ? reserve.count(returned) : total(makeChange(returned, coins, receiver)));
+    if (!choice || lost < choice.lost || (lost === choice.lost && cost < choice.cost)) {
+      choice = { amount, returned, lost, cost };
+    }
   }
   if (!choice) return undefined;
-  return { given: pickCoins(rebuild(choice.amount), coins, payer), change: choice.change };
+  const { amount, returned, lost } = choice;
+  return {
+    given: pickCoins(rebuild(amount), coins, payer),
+    change: reserve ? reserve.pick(returned) : makeChange(returned, coins, receiver),
+    ...(lost > 0 && { lost }),
+  };
 }

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buildCurrencies } from '../src/currencies';
 import type { CurrencyContext } from '../src/currency-context';
-import { coinLabel, rewriteTradePrices, type CurrencyEntry, type TradeApi } from '../src/trade';
+import {
+  coinLabel,
+  lossWarning,
+  rewriteTradePrices,
+  type CurrencyEntry,
+  type TradeApi,
+} from '../src/trade';
 import { fullSpheres, registry } from './fixtures/currencies';
 
 const context: CurrencyContext = {
@@ -89,6 +95,69 @@ describe('paiement réécrit avant qu’Item Piles ne l’applique', () => {
       finalPrices: [{ quantity: 2, isCurrency: false }],
     };
     expect(rewriteTradePrices(api, context, player, merchant, other)).toBe(false);
+  });
+});
+
+describe('réserve limitée du marchand (option)', () => {
+  const merchant = {};
+  const player = {};
+  const limited: CurrencyContext = { ...context, limitedChange: true };
+  const owned = () =>
+    new Map([
+      [player, new Map([[uuidOf(1), 1]])],
+      [merchant, new Map([[uuidOf(0.1), 1]])],
+    ]);
+  const valueOf = (entries: CurrencyEntry[]) =>
+    entries.reduce((sum, e) => sum + e.exchangeRate! * e.quantity!, 0);
+  const purchase = () => ({
+    totalCurrencyCost: 0.75,
+    primary: true,
+    canBuy: true,
+    finalPrices: [],
+  });
+
+  it('le marchand ne donne que ce qu’il a', () => {
+    const prices = purchase();
+    rewriteTradePrices(stubApi(owned(), merchant, false), limited, merchant, player, prices);
+    const change = [expect.objectContaining({ quantity: 1, exchangeRate: 0.1 })];
+    expect(prices).toMatchObject({
+      sellerReceive: [expect.objectContaining({ quantity: 1, exchangeRate: 1 })],
+      buyerChange: change,
+      sellerChangeGiven: change,
+    });
+  });
+
+  it('rien à rendre : le marchand garde la sphère, le joueur ne reçoit rien', () => {
+    const prices = purchase();
+    const wallets = new Map([[player, new Map([[uuidOf(1), 1]])]]);
+    rewriteTradePrices(stubApi(wallets, merchant, false), limited, merchant, player, prices);
+    expect(prices).toMatchObject({ buyerChange: [], sellerChangeGiven: [] });
+  });
+
+  it('option désactivée ou réserve infinie : toute la monnaie est rendue', () => {
+    for (const [ctx, infinite] of [
+      [context, false],
+      [limited, true],
+    ] as const) {
+      const prices = purchase() as ReturnType<typeof purchase> & { buyerChange: CurrencyEntry[] };
+      rewriteTradePrices(stubApi(owned(), merchant, infinite), ctx, merchant, player, prices);
+      expect(valueOf(prices.buyerChange)).toBe(0.25);
+    }
+  });
+
+  it('vente au marchand : la monnaie rendue par le joueur n’est pas limitée', () => {
+    const prices = purchase() as ReturnType<typeof purchase> & { buyerChange: CurrencyEntry[] };
+    const wallets = new Map([[merchant, new Map([[uuidOf(1), 1]])]]);
+    rewriteTradePrices(stubApi(wallets, merchant, false), limited, player, merchant, prices);
+    expect(valueOf(prices.buyerChange)).toBe(0.25);
+  });
+
+  it('l’alerte dit la perte exacte', () => {
+    const format = { unit: 'mk', small: { value: 0.2, unit: 'cp' } };
+    const localize = (key: string) => `${key} : {amount}`;
+    expect(lossWarning(12.4, format, localize)).toBe(
+      'COSMERE_ITEM_PILES.Trade.Loss : 12\u00a0mk\u00a02\u00a0cp',
+    );
   });
 });
 
