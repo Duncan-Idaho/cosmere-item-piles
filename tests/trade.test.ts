@@ -39,6 +39,26 @@ describe('paiement réécrit avant qu’Item Piles ne l’applique', () => {
   const merchant = {};
   const player = {};
 
+  it('rend dans l’ordre des drapeaux du marchand, pas dans celui gardé par Item Piles', () => {
+    const api = stubApi(new Map([[player, new Map([[uuidOf(1), 1]])]]), merchant, true);
+    const redrawn = [...world].reverse().sort((a, b) => b.exchangeRate - a.exchangeRate);
+    api.getActorFlagData = () => ({
+      infiniteCurrencies: true,
+      overrideCurrencies: redrawn as unknown as CurrencyEntry[],
+    });
+    // 190 mk payés avec 200 : 10 mk rendus, une valeur que plusieurs sphères partagent.
+    const prices: { buyerChange?: CurrencyEntry[] } & Record<string, unknown> = {
+      totalCurrencyCost: 0.95,
+      primary: true,
+      canBuy: true,
+      finalPrices: [],
+    };
+    rewriteTradePrices(api, context, merchant, player, prices);
+    const first = redrawn.find((c) => c.exchangeRate === 0.05)!.data.uuid;
+    expect(first).not.toBe(uuidOf(0.05));
+    expect(prices.buyerChange!.map((entry) => entry.data!.uuid)).toEqual([first]);
+  });
+
   it('achat de 150 mk avec une sphère de 200 et des petites : la 200, 50 rendus', () => {
     const owned = new Map([
       [

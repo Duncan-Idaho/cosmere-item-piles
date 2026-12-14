@@ -10,6 +10,7 @@ import { prepareMerchant, shuffleMerchant, type MerchantApi } from './merchants'
 import { displayChatMessage, displayMerchantItem } from './price-display';
 import {
   displayTradeDialog,
+  refreshTradeDialogs,
   rewriteTradePrices,
   type ItemPrices,
   type TradeApi,
@@ -97,6 +98,11 @@ on.call(
     }
   },
 );
+
+// Les monnaies d'un marchand changent par son acteur ou son jeton (acteur non lié).
+for (const hook of ['updateActor', 'updateToken']) {
+  on.call(Hooks, hook, () => void setTimeout(refreshTradeDialogs, 0));
+}
 
 // La fenêtre est rendue en deux temps (Svelte, puis la fenêtre Foundry) : on attend qu'elle soit en
 // place dans la page, retrouvée par son identifiant.

@@ -18,6 +18,7 @@ const calls = vi.hoisted(() => ({
   displayChatMessage: vi.fn(),
   displayTradeDialog: vi.fn<(...args: unknown[]) => void>(),
   rewriteTradePrices: vi.fn(),
+  refreshTradeDialogs: vi.fn(),
 }));
 vi.mock('../src/currency-context', () => calls);
 vi.mock('../src/item-piles', () => calls);
@@ -71,6 +72,8 @@ describe('hooks du module', () => {
       renderChatMessageHTML: false,
       'item-piles-preCalculateTradeItems': false,
       renderTradeMerchantItemDialog: false,
+      updateActor: false,
+      updateToken: false,
     });
   });
 
@@ -184,6 +187,16 @@ describe('hooks du module', () => {
     expect(localize('clé')).toBe('«clé»');
     root.remove();
   });
+
+  it.each(['updateActor', 'updateToken'])(
+    '%s : les fenêtres d’achat ouvertes se refont',
+    (hook) => {
+      vi.useFakeTimers();
+      fire(hook, {}, {});
+      vi.runAllTimers();
+      expect(calls.refreshTradeDialogs).toHaveBeenCalled();
+    },
+  );
 
   it('sans Item Piles, aucun hook ne fait rien', () => {
     vi.useFakeTimers();

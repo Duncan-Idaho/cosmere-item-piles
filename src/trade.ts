@@ -39,7 +39,10 @@ interface PriceGroup {
 export interface TradeApi {
   getActorCurrencies(target: object, options: { getAll: boolean }): CurrencyEntry[];
   isItemPileMerchant(target: object): boolean;
-  getActorFlagData(target: object): { infiniteCurrencies?: boolean };
+  getActorFlagData(target: object): {
+    infiniteCurrencies?: boolean;
+    overrideCurrencies?: CurrencyEntry[] | false;
+  };
   getPricesForItem(
     item: unknown,
     options: { seller: object; buyer: object; quantity: number },
@@ -48,6 +51,18 @@ export interface TradeApi {
 
 const uuidOf = (entry: CurrencyEntry) => entry.data?.uuid;
 const primaries = (entries: CurrencyEntry[]) => entries.filter((entry) => !entry.secondary);
+
+/**
+ * Les monnaies d'un marchand dans son ordre de préférence, lu dans ses drapeaux :
+ * `getActorCurrencies` garde en mémoire l'ordre d'avant un tirage (50 ms, prolongées à chaque lecture).
+ */
+function merchantCoins(api: TradeApi, merchant: object): CurrencyEntry[] {
+  const entries = primaries(api.getActorCurrencies(merchant, { getAll: true }));
+  const order = api.getActorFlagData(merchant).overrideCurrencies;
+  if (!order) return entries;
+  const byUuid = new Map(entries.map((entry) => [uuidOf(entry), entry]));
+  return order.map((coin) => byUuid.get(uuidOf(coin)) ?? coin);
+}
 
 /** Ce que possède un acteur, ou une réserve infinie pour un marchand qui en a une. */
 function holdingsOf(api: TradeApi, actor: object): Holdings {
@@ -81,7 +96,7 @@ export function tradePayment(
   const merchant = selling ? seller : buyer;
 
   const coins: PaymentCoin[] = [];
-  for (const entry of primaries(api.getActorCurrencies(merchant, { getAll: true }))) {
+  for (const entry of merchantCoins(api, merchant)) {
     const uuid = uuidOf(entry);
     const value = uuid ? values.get(uuid) : undefined;
     if (!uuid || !value) return undefined;
@@ -254,12 +269,7 @@ function renderPayment(
   if (!payment) return;
 
   const merchant = api.isItemPileMerchant(seller) ? seller : buyer;
-  const entries = new Map(
-    primaries(api.getActorCurrencies(merchant, { getAll: true })).map((entry) => [
-      uuidOf(entry),
-      entry,
-    ]),
-  );
+  const entries = new Map(merchantCoins(api, merchant).map((entry) => [uuidOf(entry), entry]));
   const [payLabel, receiveLabel, payColumn, receiveColumn] = [
     ...original.children,
   ] as HTMLElement[];
@@ -334,6 +344,18 @@ function renderPayment(
 }
 
 const watched = new WeakSet<Element>();
+const open = new Map<HTMLElement, () => void>();
+
+/**
+ * À chaque mise à jour d'un acteur ou d'un jeton : un nouveau tirage du marchand ne fait réécrire
+ * aucune liste à Item Piles, les fenêtres ouvertes se recalculent donc ici.
+ */
+export function refreshTradeDialogs(): void {
+  for (const [root, update] of open) {
+    if (root.isConnected) update();
+    else open.delete(root);
+  }
+}
 
 /** À chaque rendu de la fenêtre de confirmation : le paiement du module, tenu à jour. */
 export function displayTradeDialog(
@@ -352,6 +374,7 @@ export function displayTradeDialog(
     }
   };
   update();
+  open.set(root, update);
   if (watched.has(content)) return;
   watched.add(content);
   // Item Piles réécrit ses listes (quantité, prix choisi) : on refait les nôtres.
