@@ -17,6 +17,7 @@ import {
   type ItemPilesCurrency,
 } from '../src/currencies';
 import { boxingsOnlyIndex, fullSpheres, index, registry } from './fixtures/currencies';
+import { readAmount, writeAmount } from './fixtures/item-piles-text';
 
 const rates = (currencies: ItemPilesCurrency[]) => currencies.map((c) => c.exchangeRate);
 const localize = (key: string) => (key === 'COSMERE_ITEM_PILES.Units.chip' ? 'cp' : key);
@@ -111,25 +112,96 @@ describe('écriture des valeurs', () => {
     expect(valueFormat('spheres', symbol, index())?.unit).toBe('mk');
   });
 
-  it('abrège chaque pièce par sa valeur, jamais par le nom d’une couleur', () => {
+  it('abrège chaque pièce par sa valeur, sans espace, jamais par le nom d’une couleur seul', () => {
     const currencies = buildCurrencies('spheres', registry(), index(), localize);
     expect(currencies.map((c) => c.abbreviation)).toEqual([
-      '{#} × 40 mk',
-      '{#} × 20 mk',
-      '{#} × 10 mk',
-      '{#} × 5 mk',
-      '{#} × 4 mk',
-      '{#} × 2 mk',
-      '{#} × 1 mk',
-      '{#} × 1 mk',
-      '{#} × 1 cp',
+      '{#}×40mk',
+      '{#}×20mk',
+      '{#}×10mk',
+      '{#}×5mk',
+      '{#}×4mk',
+      '{#}×2mk',
+      '{#}×1mk',
+      '{#}×1mk-objet',
+      '{#}×1cp',
     ]);
   });
 
   it('garde le nom de l’objet si la monnaie n’a pas d’unité', () => {
     const noUnit = registry();
     delete noUnit.spheres!.denominations.primary[0]!.unit;
-    expect(buildCurrencies('spheres', noUnit, index())[0]?.abbreviation).toBe('{#} Objet 9');
+    expect(buildCurrencies('spheres', noUnit, index())[0]?.abbreviation).toBe('{#}×objet');
+  });
+});
+
+describe('montants en texte d’Item Piles', () => {
+  const identifier = (abbreviation: string) => abbreviation.replace('{#}', '').trim().toLowerCase();
+  const worlds = {
+    'sphères du test': () => buildCurrencies('spheres', registry(), index(), localize),
+    'sphères complètes': () => buildCurrencies('spheres', registry(), fullSpheres(), localize),
+    'sphères sans petite unité': () => buildCurrencies('spheres', registry(), fullSpheres()),
+    'pièces à décimales': () => buildCurrencies('boxings', registry(), index(), localize),
+    'noms identiques': () =>
+      buildCurrencies(
+        'spheres',
+        registry(),
+        fullSpheres().map((entry) => ({ ...entry, name: 'Même nom' })),
+        localize,
+      ),
+    'sans unité ni nom lisible': () => {
+      const noUnit = registry();
+      delete noUnit.spheres!.denominations.primary[0]!.unit;
+      return buildCurrencies(
+        'spheres',
+        noUnit,
+        fullSpheres().map((entry, i) => ({ ...entry, name: i % 2 ? '(+)' : '5 Objet' })),
+      );
+    },
+  };
+
+  for (const [world, build] of Object.entries(worlds)) {
+    it(`${world} : chaque abréviation est unique, sans espace ni caractère retiré par Item Piles`, () => {
+      const ids = build().map((c) => identifier(c.abbreviation));
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) {
+        expect(id).toMatch(/^×/);
+        // Un chiffre final se confondrait avec la quantité de la pièce suivante.
+        expect(id).toMatch(/\D$/);
+        expect(id).not.toMatch(/[\s,()[\]{}|*+?^$\\/]/);
+      }
+    });
+
+    it(`${world} : Item Piles relit le texte qu’il écrit, pièce par pièce`, () => {
+      const currencies = build();
+      const amounts = currencies.map((currency, i) => ({ ...currency, cost: i + 2 }));
+      const text = writeAmount(amounts);
+      expect(readAmount(text, currencies)).toEqual(
+        amounts.map(({ data, cost }) => ({ uuid: data.uuid, quantity: cost })),
+      );
+      for (const amount of amounts) {
+        expect(readAmount(writeAmount([amount]), currencies)).toEqual([
+          { uuid: amount.data.uuid, quantity: amount.cost },
+        ]);
+      }
+    });
+  }
+
+  it('lit un montant saisi à la main, espaces et majuscules compris', () => {
+    const currencies = buildCurrencies('spheres', registry(), index(), localize);
+    const uuid = (abbreviation: string) =>
+      currencies.find((c) => c.abbreviation === abbreviation)!.data.uuid;
+    expect(readAmount('2 × 5 mk', currencies)).toEqual([{ uuid: uuid('{#}×5mk'), quantity: 2 }]);
+    expect(readAmount('1×5mk, 10 × 1 MK', currencies)).toEqual([
+      { uuid: uuid('{#}×5mk'), quantity: 1 },
+      { uuid: uuid('{#}×1mk'), quantity: 10 },
+    ]);
+    expect(readAmount('3 × 1 mk-Objet 5 × 1 cp', currencies)).toEqual([
+      { uuid: uuid('{#}×1mk-objet'), quantity: 3 },
+      { uuid: uuid('{#}×1cp'), quantity: 5 },
+    ]);
+    expect(readAmount('12 × 10 mk', currencies)).toEqual([
+      { uuid: uuid('{#}×10mk'), quantity: 12 },
+    ]);
   });
 });
 
@@ -211,6 +283,14 @@ describe('réécriture des monnaies des mondes existants', () => {
       ...c,
       exchangeRate: c.exchangeRate / 5,
       primary: c.data.uuid === target[6]!.data.uuid,
+    }));
+    expect(currenciesAreStale(previous, target, managed)).toBe(true);
+  });
+
+  it('réécrit les abréviations de la v0.2.0, illisibles par Item Piles', () => {
+    const previous = target.map((c) => ({
+      ...c,
+      abbreviation: c.abbreviation.replace('×', ' × '),
     }));
     expect(currenciesAreStale(previous, target, managed)).toBe(true);
   });
