@@ -10,7 +10,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:contract": "vitest run --config vitest.contract.config.ts"
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "bench": "npm run build && node --env-file-if-exists=bench/bench.env bench/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
