@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CurrencyContext } from '../src/currency-context';
-import { displayTradeDialog, type TradeApi, type TradeDialogProps } from '../src/trade';
+import {
+  displayTradeDialog,
+  refreshTradeDialogs,
+  type CurrencyEntry,
+  type TradeApi,
+  type TradeDialogProps,
+} from '../src/trade';
 import { tradeDialog } from './fixtures/itempiles-dom';
 import { stubApi, world, type Wallets } from './fixtures/trade';
 
@@ -164,5 +170,43 @@ describe('fenêtre de confirmation', () => {
     expect(warn).toHaveBeenCalled();
     expect(shown(root)).toBeNull();
     expect(original(root).style.display).toBe('grid');
+  });
+
+  // 190 mk payés avec 200 : 10 mk rendus, une valeur que plusieurs sphères partagent. Un tirage
+  // inverse les couleurs à valeur égale, les plus fortes restant devant.
+  const redraw = () =>
+    [...spheres.currencies]
+      .reverse()
+      .sort((a, b) => b.exchangeRate - a.exchangeRate) as unknown as CurrencyEntry[];
+  const tenIn = (list: { exchangeRate?: number; name?: string }[]) =>
+    `1 ${list.find((c) => c.exchangeRate === 10 / 200)!.name} (10 mk)`;
+  const redrawn = () => ({ infiniteCurrencies: true, overrideCurrencies: redraw() });
+
+  it('suit l’ordre des drapeaux du marchand, pas la liste qu’Item Piles garde en mémoire', () => {
+    const { api, props } = open({ total: 0.95 });
+    api.getActorFlagData = redrawn;
+    document.body.innerHTML = tradeDialog();
+    const fresh = document.getElementById('trade-dialog')!;
+    displayTradeDialog(fresh, props, api, () => spheres.context, localize);
+    expect(tenIn(redraw())).not.toBe(tenIn(spheres.currencies));
+    expect(column(fresh, 3)[2]).toBe(tenIn(redraw()));
+  });
+
+  it('un tirage arrivé après l’ouverture : la fenêtre se refait', () => {
+    const { root, api } = open({ total: 0.95 });
+    expect(column(root, 3)[2]).toBe(tenIn(spheres.currencies));
+    // Item Piles ne réécrit alors rien dans la fenêtre.
+    api.getActorFlagData = redrawn;
+    refreshTradeDialogs();
+    expect(column(root, 3)[2]).toBe(tenIn(redraw()));
+    expect(root.querySelectorAll('.cosmere-item-piles-payment')).toHaveLength(1);
+  });
+
+  it('une fenêtre fermée n’est plus recalculée', () => {
+    const { root, api } = open();
+    root.remove();
+    vi.mocked(api.getPricesForItem).mockClear();
+    refreshTradeDialogs();
+    expect(api.getPricesForItem).not.toHaveBeenCalled();
   });
 });

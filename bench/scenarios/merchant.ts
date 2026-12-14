@@ -89,11 +89,7 @@ async function shop(
   return { merchant, buyer };
 }
 
-/**
- * À sa première ouverture, le marchand tire ses monnaies, et Item Piles garde un court instant
- * l'ancienne liste en mémoire. Un joueur n'a pas le temps de cliquer avant ; le banc, si : la fenêtre
- * de confirmation annoncerait alors d'autres couleurs que celles échangées.
- */
+/** Attend que le joueur ait reçu le premier tirage des monnaies du marchand. */
 async function drawn(page: Page, merchant: string) {
   await page.waitForFunction(
     (id) =>
@@ -102,17 +98,19 @@ async function drawn(page: Page, merchant: string) {
       ),
     merchant,
   );
-  await page.waitForTimeout(1000);
 }
 
-/** Ouvre le marchand et la fenêtre d'achat de son objet. */
+/**
+ * Ouvre le marchand et la fenêtre d'achat de son objet, en cliquant dès que le marchand est affiché,
+ * donc peut-être avant que son premier tirage des monnaies n'arrive : la fenêtre doit le suivre.
+ */
 async function openPurchase(world: World, merchant: string) {
   const { page } = world.player;
   await openFromDirectory(page, merchant);
   await page.locator(`${MERCHANT} .price-container small`).first().waitFor();
-  await drawn(page, merchant);
   await page.click(`${MERCHANT} .sidebar-buttons span:has-text("Buy")`);
   await page.locator(DIALOG).waitFor();
+  await drawn(page, merchant);
   return page;
 }
 
@@ -197,6 +195,39 @@ export const merchantScenarios: Scenario[] = [
         const after = await wallet(world, buyer);
         assert.deepEqual(after.counts, expected(before.counts, payment));
         assert.equal(after.total, Number((before.total - small).toFixed(4)));
+      });
+    },
+  },
+  {
+    name: 'marchand : monnaies retirées fenêtre ouverte — la fenêtre suit le nouveau tirage',
+    async run(world) {
+      const { small } = prices(world);
+      const { merchant, buyer } = await shop(world, small);
+      const before = await wallet(world, buyer);
+      const page = await openPurchase(world, merchant);
+      await announced(page);
+      // Les couleurs inversées à valeur égale, les plus fortes restant devant.
+      const uuids = await world.gm.page.evaluate(async (id) => {
+        const { game } = window as any;
+        const actor = game.actors.get(id);
+        const list = [...game.itempiles.API.getActorFlagData(actor).overrideCurrencies]
+          .reverse()
+          .sort((a: any, b: any) => b.exchangeRate - a.exchangeRate);
+        await game.itempiles.API.updateItemPile(actor, { overrideCurrencies: list });
+        return list.map((currency: any) => currency.data.uuid);
+      }, merchant);
+      await page.waitForFunction(
+        ([id, expected]) =>
+          (window as any).game.actors
+            .get(id)
+            .flags['item-piles'].data.overrideCurrencies.map((c: any) => c.data.uuid)
+            .join() === expected,
+        [merchant, uuids.join()] as const,
+      );
+      const payment = await announced(page);
+      await confirm(page);
+      await eventually(async () => {
+        assert.deepEqual((await wallet(world, buyer)).counts, expected(before.counts, payment));
       });
     },
   },
