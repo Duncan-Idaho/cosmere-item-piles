@@ -119,3 +119,74 @@ describe('monnaie rendue', () => {
     expect(asValues(payment.change)).toEqual([[25, 1]]);
   });
 });
+
+describe('monnaie rendue limitée à la réserve du marchand', () => {
+  const strict = (price: number, payer: Holdings, receiver: Holdings) =>
+    realisticPayment({
+      price: mk(price),
+      coins,
+      payer,
+      receiver,
+      limitChange: true,
+    })!;
+
+  it('sans la monnaie : ne rend rien, la perte est exacte', () => {
+    const payment = strict(150, wallet([one(200), 1]), wallet());
+    expect(asValues(payment.given)).toEqual([[200, 1]]);
+    expect(payment.change.size).toBe(0);
+    expect(payment.lost).toBe(mk(50));
+  });
+
+  it('une partie de la monnaie : rend ce qu’il a, sans rien créer', () => {
+    const payment = strict(150, wallet([one(200), 1]), wallet([one(20), 2], [one(1), 3]));
+    expect(asValues(payment.change)).toEqual([
+      [20, 2],
+      [1, 3],
+    ]);
+    expect(payment.lost).toBe(mk(7));
+  });
+
+  it('rend tout quand c’est possible, même sans commencer par la plus grosse', () => {
+    const payment = strict(170, wallet([one(200), 1]), wallet([one(25), 1], [one(10), 3]));
+    expect(asValues(payment.change)).toEqual([[10, 3]]);
+    expect(payment.lost).toBeUndefined();
+  });
+
+  it('à nombre égal de sphères, les plus grosses d’abord', () => {
+    const payment = strict(
+      170,
+      wallet([one(200), 1]),
+      wallet([one(25), 1], [one(20), 1], [one(10), 1], [one(5), 1]),
+    );
+    expect(asValues(payment.change)).toEqual([
+      [25, 1],
+      [5, 1],
+    ]);
+  });
+
+  it('à valeur égale, les couleurs dans l’ordre de la liste, et seulement celles possédées', () => {
+    const payment = strict(150, wallet([one(200), 1]), wallet([one(25, 1), 2]));
+    expect([...payment.change]).toEqual([[one(25, 1), 2]]);
+  });
+
+  it('préfère le compte juste à une grosse sphère avec perte', () => {
+    const payment = strict(150, wallet([one(200), 1], [one(1), 150]), wallet());
+    expect(asValues(payment.given)).toEqual([[1, 150]]);
+    expect(payment.lost).toBeUndefined();
+  });
+
+  it('choisit la façon de payer qui perd le moins', () => {
+    const payment = strict(150, wallet([one(200), 1], [one(100), 1], [one(20), 3]), wallet());
+    expect(asValues(payment.given)).toEqual([
+      [100, 1],
+      [20, 3],
+    ]);
+    expect(payment.lost).toBe(mk(10));
+  });
+
+  it('marchand à réserve infinie : jamais de perte', () => {
+    const payment = strict(150, wallet([one(200), 1]), 'infinite');
+    expect(asValues(payment.change)).toEqual([[50, 1]]);
+    expect(payment.lost).toBeUndefined();
+  });
+});

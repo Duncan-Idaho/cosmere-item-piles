@@ -3,7 +3,9 @@
 // `renderTradeMerchantItemDialog`, dont le module remplace les listes « payé / reçu / monnaie ») et
 // à l'échange lui-même (hook `item-piles-preCalculateTradeItems`, chez le MJ, qui réécrit le paiement
 // qu'Item Piles applique ensuite). Ce qui est annoncé est donc ce qui se passe. Quand le calcul ne
-// s'applique pas (prix en autres monnaies, monnaie inconnue), Item Piles garde la main.
+// s'applique pas (prix en autres monnaies, monnaie inconnue), Item Piles garde la main. Avec l'option
+// de réserve limitée, le marchand ne rend à l'acheteur que ses propres sphères, et la fenêtre annonce
+// ce qui est perdu.
 import {
   coinValues,
   formatValue,
@@ -75,7 +77,8 @@ export function tradePayment(
   if (!smallest) return undefined;
   const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
   const values = coinValues(context.registry, context.index);
-  const merchant = api.isItemPileMerchant(seller) ? seller : buyer;
+  const selling = api.isItemPileMerchant(seller);
+  const merchant = selling ? seller : buyer;
 
   const coins: PaymentCoin[] = [];
   for (const entry of primaries(api.getActorCurrencies(merchant, { getAll: true }))) {
@@ -90,6 +93,8 @@ export function tradePayment(
     coins,
     payer: holdingsOf(api, buyer),
     receiver: holdingsOf(api, seller),
+    // Seule la monnaie rendue par le marchand se limite à sa réserve, pas celle que rend un joueur.
+    limitChange: selling && !!context.limitedChange,
   });
 }
 
@@ -104,10 +109,21 @@ export interface ItemPrices {
   sellerChangeGiven?: CurrencyEntry[];
 }
 
+/** L'alerte de la fenêtre quand le marchand ne peut pas tout rendre : la perte, en valeur. */
+export function lossWarning(
+  value: number,
+  format: ValueFormat,
+  localize: (key: string) => string,
+): string {
+  const amount = formatValue(value, format).replace(/ /g, '\u00a0');
+  return localize('COSMERE_ITEM_PILES.Trade.Loss').replace('{amount}', amount);
+}
+
 /**
  * Réécrit le paiement calculé par Item Piles avec celui du module, avant qu'il ne l'applique. Les
  * entrées viennent des monnaies de chaque acteur (objets d'inventaire à retirer ou à compléter). La
- * monnaie que le vendeur n'a pas est donnée quand même, comme le fait Item Piles.
+ * monnaie que le vendeur n'a pas est donnée quand même, comme le fait Item Piles, sauf avec
+ * l'option de réserve limitée, où le paiement du module ne contient que ce qu'il possède.
  */
 export function rewriteTradePrices(
   api: TradeApi,
@@ -286,6 +302,16 @@ function renderPayment(
     }
   }
   shown.append(payLabel.cloneNode(true), receiveLabel.cloneNode(true), pay, receive);
+  if (payment.lost) {
+    const smallest = smallestCoinValue(context.currencyId, context.registry, context.index)!;
+    const warning = document.createElement('p');
+    warning.className = 'notification warning';
+    warning.setAttribute('role', 'alert');
+    warning.style.gridColumn = '1 / -1';
+    warning.style.margin = '0.5rem 0 0';
+    warning.textContent = lossWarning(payment.lost * smallest, format ?? { unit: '' }, localize);
+    shown.append(warning);
+  }
   original.style.display = 'none';
   original.after(shown);
 

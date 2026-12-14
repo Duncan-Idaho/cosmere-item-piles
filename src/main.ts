@@ -3,6 +3,7 @@ import {
   loadIndex,
   readCurrencyContext,
   registerCurrencySetting,
+  registerLimitedChangeSetting,
 } from './currency-context';
 import { completeItemPilesIntegration, registerItemPilesIntegration } from './item-piles';
 import { prepareMerchant, shuffleMerchant, type MerchantApi } from './merchants';
@@ -18,6 +19,7 @@ import {
 Hooks.once('init', addIndexFields);
 Hooks.once('setup', () => {
   registerCurrencySetting();
+  registerLimitedChangeSetting();
   void loadIndex();
 });
 

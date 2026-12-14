@@ -6,10 +6,17 @@
         "Name": "Monnaie",
         "Hint": "Monnaie qu'Item Piles emploie pour les prix et les marchands. Automatique : la seule que propose le système, sinon celle des objets de monnaie les plus nombreux du monde. La changer remplace les monnaies des réglages d'Item Piles.",
         "Auto": "Automatique"
+      },
+      "LimitedChange": {
+        "Name": "Les marchands ne rendent que leur monnaie",
+        "Hint": "Un marchand sans monnaies infinies ne rend que les pièces qu'il possède. S'il ne peut pas rendre toute la monnaie, la fenêtre d'échange annonce à l'acheteur ce qu'il perdra."
       }
     },
     "Units": {
       "chip": "cp"
+    },
+    "Trade": {
+      "Loss": "Attention : le marchand ne peut pas vous rendre toute la monnaie. Vous perdrez {amount}."
     }
   }
 }

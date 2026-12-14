@@ -7,6 +7,7 @@ import {
   syncCurrencies,
   readCurrencyContext,
   registerCurrencySetting,
+  registerLimitedChangeSetting,
 } from '../src/currency-context';
 import { buildCurrencies } from '../src/currencies';
 import {
@@ -235,5 +236,24 @@ describe('monnaies dans Foundry', () => {
     const { API } = stubFoundry({ isGM: false });
     await applyCurrencies();
     expect(API.setCurrencies).not.toHaveBeenCalled();
+  });
+});
+
+describe('réglage de la réserve limitée', () => {
+  it('réglage du monde, désactivé par défaut', () => {
+    const { register } = stubFoundry();
+    registerLimitedChangeSetting();
+    expect(register).toHaveBeenCalledWith(
+      'cosmere-item-piles',
+      'limitedChange',
+      expect.objectContaining({ scope: 'world', config: true, type: Boolean, default: false }),
+    );
+  });
+
+  it('lu dans le contexte des monnaies', () => {
+    const { settings } = stubFoundry();
+    expect(readCurrencyContext().limitedChange).toBe(false);
+    settings.set('cosmere-item-piles.limitedChange', true);
+    expect(readCurrencyContext().limitedChange).toBe(true);
   });
 });

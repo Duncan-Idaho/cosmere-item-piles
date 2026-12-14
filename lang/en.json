@@ -6,10 +6,17 @@
         "Name": "Currency",
         "Hint": "Currency Item Piles uses for prices and merchants. Automatic: the only one the system offers, or else the one the world's money items use most. Changing it replaces the currencies in Item Piles' settings.",
         "Auto": "Automatic"
+      },
+      "LimitedChange": {
+        "Name": "Merchants only give change they own",
+        "Hint": "A merchant without infinite currencies only gives back the coins it owns. When it cannot give all the change, the trade window warns the buyer of what they will lose."
       }
     },
     "Units": {
       "chip": "cp"
+    },
+    "Trade": {
+      "Loss": "Warning: the merchant cannot give you all your change. You will lose {amount}."
     }
   }
 }

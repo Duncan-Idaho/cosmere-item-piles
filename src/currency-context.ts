@@ -16,6 +16,7 @@ import {
 } from './currencies';
 
 export const CURRENCY_SETTING = 'currency';
+export const LIMITED_CHANGE_SETTING = 'limitedChange';
 
 /** Ce qu'il faut pour calculer les monnaies d'Item Piles et les prix. */
 export interface CurrencyContext {
@@ -23,6 +24,8 @@ export interface CurrencyContext {
   index: IndexEntry[];
   currencyId: string | undefined;
   localize?: (key: string) => string;
+  /** Option : un marchand à réserve limitée ne rend que les sphères qu'il possède. */
+  limitedChange?: boolean;
 }
 
 interface LooseItem {
@@ -90,10 +93,9 @@ function readIndex(): IndexEntry[] {
   return [...(foundryGame().packs?.get(ITEMS_PACK)?.index ?? [])];
 }
 
-function readSetting(): string | undefined {
+function readSetting(key: string): unknown {
   try {
-    const value = foundryGame().settings?.get(MODULE_ID, CURRENCY_SETTING);
-    return typeof value === 'string' ? value : undefined;
+    return foundryGame().settings?.get(MODULE_ID, key);
   } catch {
     return undefined; // Réglage pas encore enregistré.
   }
@@ -118,11 +120,17 @@ export function readCurrencyContext(): CurrencyContext {
   const registry = readRegistry();
   const index = readIndex();
   const available = availableCurrencies(registry, index);
+  const setting = readSetting(CURRENCY_SETTING);
   return {
     registry,
     index,
-    currencyId: chooseCurrency(readSetting(), available, countWorldMoney()),
+    currencyId: chooseCurrency(
+      typeof setting === 'string' ? setting : undefined,
+      available,
+      countWorldMoney(),
+    ),
     localize,
+    limitedChange: readSetting(LIMITED_CHANGE_SETTING) === true,
   };
 }
 
@@ -205,5 +213,16 @@ export function registerCurrencySetting(): void {
     choices,
     default: AUTO,
     onChange: () => void applyCurrencies(),
+  });
+}
+
+export function registerLimitedChangeSetting(): void {
+  foundryGame().settings?.register(MODULE_ID, LIMITED_CHANGE_SETTING, {
+    name: 'COSMERE_ITEM_PILES.Settings.LimitedChange.Name',
+    hint: 'COSMERE_ITEM_PILES.Settings.LimitedChange.Hint',
+    scope: 'world',
+    config: true,
+    type: Boolean,
+    default: false,
   });
 }
