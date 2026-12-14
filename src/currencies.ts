@@ -202,6 +202,47 @@ export function formatValue(value: number, format: ValueFormat): string {
   return parts.join(' ');
 }
 
+/** Le nom d'un objet réduit à ses lettres et chiffres, en minuscules, sans chiffre final. */
+function slug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .replace(/\p{N}+$/u, '');
+}
+
+/** Un suffixe de lettres pour départager des identifiants : 1 → « b », 2 → « c », 26 → « ba »… */
+function letters(n: number): string {
+  let text = '';
+  for (let rest = n; rest >= 0; rest = Math.floor(rest / 26) - 1) {
+    text = String.fromCharCode(97 + (rest % 26)) + text;
+  }
+  return text;
+}
+
+/**
+ * L'identifiant de chaque pièce dans les montants en texte d'Item Piles (« 2 × 5 mk »). Item Piles
+ * retire espaces et virgules du texte saisi, le met en minuscules, puis le découpe par les
+ * abréviations (`getPriceFromString` au tag 3.3.4) : un identifiant est donc unique, sans espace
+ * ni virgule, commence par « × » (jamais confondu avec la quantité qui le précède) et finit par une
+ * lettre (jamais confondu avec la quantité qui le suit). La première pièce de chaque valeur a la
+ * valeur seule (« ×5mk ») ; les autres y ajoutent le nom de l'objet lu en jeu (« ×5mk-<nom> »).
+ */
+function identifiers(labels: { value: string; name: string }[]): string[] {
+  const taken = new Set<string>();
+  const unique = (base: string) => {
+    let id = base;
+    for (let n = 1; taken.has(id.toLowerCase()); n++) id = base + letters(n);
+    taken.add(id.toLowerCase());
+    return id;
+  };
+  return labels.map(({ value, name }) => {
+    const plain = value ? `×${value}` : '';
+    if (plain && !taken.has(plain.toLowerCase())) return unique(plain);
+    const named = slug(name) || 'coin';
+    return unique(plain ? `${plain}-${named}` : `×${named}`);
+  });
+}
+
 /**
  * Les monnaies d'Item Piles pour une monnaie du système : un objet de monnaie du compendium par
  * entrée, de la plus forte à la plus faible. La monnaie principale d'Item Piles est la plus grosse
@@ -210,7 +251,8 @@ export function formatValue(value: number, format: ValueFormat): string {
  * (`getDecimalDifferenceBetweenExchangeRates`, `getPaymentData` au tag 3.3.4). Les sphères échangées
  * avec un marchand sont de toute façon décidées par le module (`payment.ts`).
  * L'abréviation, qu'Item Piles n'affiche que là où le module ne remplace pas son texte, dit la valeur
- * de la pièce (« 2 × 50 mk ») plutôt que le nom d'une couleur au hasard.
+ * de la pièce (« 2×50mk ») plutôt que le nom d'une couleur au hasard, et sert aux montants en texte
+ * (`identifiers`).
  */
 export function buildCurrencies(
   currencyId: string | undefined,
@@ -224,13 +266,19 @@ export function buildCurrencies(
   if (!items.length) return [];
   const largest = items[0]!.value;
   const format = valueFormat(currencyId, registry, index, localize);
+  const ids = identifiers(
+    items.map(({ entry, value }) => ({
+      value: format ? formatValue(value, format).replace(/\s+/g, '') : '',
+      name: entry.name,
+    })),
+  );
 
   return items.map(({ entry, value }, position) => ({
     primary: position === 0,
     type: 'item',
     name: entry.name,
     img: entry.img ?? '',
-    abbreviation: `{#} ${format ? `× ${formatValue(value, format)}` : entry.name}`,
+    abbreviation: `{#}${ids[position]}`,
     data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
     exchangeRate: clean(value / largest),
   }));
@@ -238,6 +286,7 @@ export function buildCurrencies(
 
 interface StoredCurrency {
   primary?: boolean;
+  abbreviation?: string;
   exchangeRate?: number;
   data?: { uuid?: string };
 }
@@ -245,7 +294,7 @@ interface StoredCurrency {
 /**
  * Faut-il réécrire les monnaies d'Item Piles ? Oui si elles sont vides, ou si toutes viennent du
  * compendium et qu'elles diffèrent de la cible : autre monnaie, autres taux ou autre monnaie
- * principale (mondes réglés par une version précédente). Une liste que le MJ a réduite ou complétée
+ * principale, autres abréviations (mondes réglés par une version précédente). Une liste que le MJ a réduite ou complétée
  * de ses objets reste la sienne.
  */
 export function currenciesAreStale(
@@ -258,9 +307,14 @@ export function currenciesAreStale(
   const managedUuids = new Set<string | undefined>(managed.map(({ data }) => data.uuid));
   if (!stored.every(({ data }) => managedUuids.has(data?.uuid))) return false;
   const byUuid = new Map(target.map((currency) => [currency.data.uuid, currency]));
-  return stored.some(({ data, exchangeRate, primary }) => {
+  return stored.some(({ data, exchangeRate, primary, abbreviation }) => {
     const wanted = byUuid.get(data?.uuid ?? '');
-    return !wanted || wanted.exchangeRate !== exchangeRate || wanted.primary !== !!primary;
+    return (
+      !wanted ||
+      wanted.exchangeRate !== exchangeRate ||
+      wanted.primary !== !!primary ||
+      wanted.abbreviation !== abbreviation
+    );
   });
 }
 
@@ -288,6 +342,10 @@ export function smallestCoinValue(
  * L'`ITEM_COST_TRANSFORMER` d'Item Piles : le prix d'un objet (document ou données brutes) exprimé en
  * monnaie principale d'Item Piles, arrondi à la plus petite pièce supérieure. Un prix non nul plus
  * petit que la plus petite pièce en coûte donc une (Item Piles le compterait sinon gratuit).
+ * Un prix sans monnaie n'est pas celui d'un objet du système (qui en a toujours une, au moins
+ * « none ») : c'est l'objet fictif par lequel Item Piles évalue un montant déjà en monnaie
+ * principale (`getPriceData` au tag 3.3.4, pour `removeCurrencies`, `transferCurrencies`,
+ * `getPaymentData`) ; il est pris tel quel.
  */
 export function makeCostTransformer(
   getRegistry: () => CurrencyRegistry,
@@ -296,6 +354,7 @@ export function makeCostTransformer(
 ) {
   return (item: unknown): number => {
     const price = (item as { system?: { price?: PriceData } } | undefined)?.system?.price;
+    if (price && price.currency === undefined) return Number(price.value) || 0;
     const primary = getPrimaryBase() || 1;
     const smallest = getSmallest() || primary;
     const coins = Math.ceil(clean(baseValue(price, getRegistry()) / smallest));
