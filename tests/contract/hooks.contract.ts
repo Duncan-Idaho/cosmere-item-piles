@@ -60,6 +60,31 @@ describe('hooks d’Item Piles', () => {
       'stores/merchant-store.js',
       'RENDER_HOOK = CONSTANTS.HOOKS.RENDER_MERCHANT_ITEM',
     ],
+    [
+      'la fenêtre d’un marchand s’appelle MerchantApp (hook render…)',
+      'applications/merchant-app/merchant-app.js',
+      'class MerchantApp extends SvelteApplication',
+    ],
+    [
+      'la ligne d’un tas appelle renderPileItem',
+      'stores/pile-item.js',
+      'RENDER_HOOK = CONSTANTS.HOOKS.RENDER_PILE_ITEM',
+    ],
+    [
+      'la barre du haut d’un marchand',
+      'applications/merchant-app/MerchantTopBar.svelte',
+      'merchant-top-bar',
+    ],
+    [
+      'le nom d’une ligne de tas',
+      'applications/item-pile-inventory-app/ListEntry.svelte',
+      '<div class="item-piles-name-container"> <p',
+    ],
+    [
+      'la carte d’un achat répété additionne le coût',
+      'API/chat-api.js',
+      'priceInformation.totalCurrencyCost += incomingPriceInformation.totalCurrencyCost',
+    ],
     ['ready', 'module.js', 'Hooks.callAll(CONSTANTS.HOOKS.READY)'],
     [
       'la fenêtre de confirmation s’appelle TradeMerchantItemDialog (hook render…)',
@@ -100,6 +125,8 @@ describe('API publique et intégration', () => {
     'CURRENCIES',
     'setCurrencies',
     'setSecondaryCurrencies',
+    'ITEM_SIMILARITIES',
+    'setItemSimilarities',
     'isItemPileMerchant',
     'getActorCurrencies',
     'getActorFlagData',

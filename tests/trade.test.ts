@@ -3,7 +3,7 @@ import { buildCurrencies } from '../src/currencies';
 import type { CurrencyContext } from '../src/currency-context';
 import {
   coinLabel,
-  lossWarning,
+  amountWarning,
   rewriteTradePrices,
   type CurrencyEntry,
   type TradeApi,
@@ -175,7 +175,7 @@ describe('réserve limitée du marchand (option)', () => {
   it('l’alerte dit la perte exacte', () => {
     const format = { unit: 'mk', small: { value: 0.2, unit: 'cp' } };
     const localize = (key: string) => `${key} : {amount}`;
-    expect(lossWarning(12.4, format, localize)).toBe(
+    expect(amountWarning('COSMERE_ITEM_PILES.Trade.Loss', 12.4, format, localize)).toBe(
       'COSMERE_ITEM_PILES.Trade.Loss : 12\u00a0mk\u00a02\u00a0cp',
     );
   });

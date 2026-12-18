@@ -2,7 +2,7 @@
 // au banc, et les gestes communs.
 import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright-core';
-import { connect, ready, type Session } from './foundry.ts';
+import { connect, DUN_MODULE, ready, type Session } from './foundry.ts';
 import { install, PREFIX, type ActorSpec, type Coin } from './in-game.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
@@ -11,6 +11,11 @@ export const GM = process.env.BENCH_GM || 'Gamemaster';
 export const PLAYER = process.env.BENCH_PLAYER || 'Joueur';
 export const PLAYER2 = `${PREFIX} joueur 2`;
 const MODULES = ['socketlib', 'lib-wrapper', 'item-piles', 'cosmere-item-piles'];
+/** La monnaie des sphères dun, que le Handbook déclare en vrai : en Stormlight seulement. */
+const modulesOf = (currency: string) => [
+  ...MODULES,
+  ...(currency === 'spheres' ? [DUN_MODULE] : []),
+];
 
 export interface World {
   id: string;
@@ -19,6 +24,8 @@ export interface World {
   player: Session;
   player2: Session;
   coins: Coin[];
+  /** Les sphères dun, dans un monde qui en a. */
+  dun: Coin[];
 }
 
 const tools = (page: Page) => page.evaluate(install, { prefix: PREFIX });
@@ -39,7 +46,7 @@ export async function openWorld(browser: Browser, id: string, currency: string):
       ...Object.fromEntries(modules.map((id) => [id, true])),
     });
     return true;
-  }, MODULES);
+  }, modulesOf(currency));
   if (changed) await reload();
 
   // Des réglages connus : monnaie du monde, option désactivée, monnaies d'Item Piles recalculées.
@@ -68,8 +75,10 @@ export async function openWorld(browser: Browser, id: string, currency: string):
   const player = await connect(browser, PLAYER);
   const player2 = await connect(browser, PLAYER2);
   for (const session of [player, player2]) await tools(session.page);
-  const coins = await gm.page.evaluate(() => (window as any).banc.coinList() as Promise<Coin[]>);
-  return { id, currency, gm, player, player2, coins };
+  const all = await gm.page.evaluate(() => (window as any).banc.coinList() as Promise<Coin[]>);
+  const coins = all.filter(({ state }) => state !== 'dun');
+  const dun = all.filter(({ state }) => state === 'dun');
+  return { id, currency, gm, player, player2, coins, dun };
 }
 
 export const create = (world: World, spec: ActorSpec) =>

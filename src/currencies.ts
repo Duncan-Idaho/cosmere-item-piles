@@ -57,6 +57,13 @@ export const ITEMS_PACK = 'cosmere-rpg.items';
 /** Les champs de l'index du compendium dont dépend la reconnaissance des objets de monnaie. */
 export const INDEX_FIELDS = ['system.isMoney', 'system.price'];
 
+/** Les deux états d'une sphère, chacun une monnaie du registre : chargée, et déchargée (Handbook). */
+export const CHARGED = 'spheres';
+export const DUN = 'dun';
+
+/** Clé de traduction du nom d'une sphère dun (`{name}` : le nom de la sphère). */
+export const DUN_NAME_KEY = 'COSMERE_ITEM_PILES.DunName';
+
 /** Valeur du réglage qui laisse le module choisir la monnaie d'après le monde. */
 export const AUTO = 'auto';
 
@@ -83,6 +90,72 @@ export function baseValue(price: PriceData | undefined, registry: CurrencyRegist
   const secondaryRate =
     secondary?.find((d) => d.id === price?.denomination?.secondary)?.conversionRate ?? 1;
   return clean(value * primaryRate * secondaryRate);
+}
+
+/**
+ * L'identifiant d'une sphère dun, tiré de celui de la sphère chargée. Aucun compendium n'a d'objet
+ * dun : une sphère dun est la même, avec `dun` pour monnaie de son prix. Le document n'existe donc
+ * pas, et Item Piles se sert des données de l'objet écrites à côté (`currency.data.item`). Il faut un
+ * identifiant à part (il fusionnerait sinon les deux états) et valide pour Foundry.
+ */
+export const dunId = (id: string) => DUN + id.slice(DUN.length);
+
+const uuidOfEntry = (entry: IndexEntry) =>
+  entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}`;
+
+const isDunUuid = (uuid: string | undefined) => /\.dun[A-Za-z0-9]{13}$/.test(uuid ?? '');
+
+/** La monnaie des sphères déchargées qui accompagne une monnaie, si le registre la connaît. */
+export function dunCurrency(
+  currencyId: string | undefined,
+  registry: CurrencyRegistry,
+): string | undefined {
+  return currencyId === CHARGED && registry[DUN] ? DUN : undefined;
+}
+
+/** L'index complété des sphères dun, une par sphère chargée, si le registre connaît leur monnaie. */
+export function withDun(
+  index: IndexEntry[],
+  registry: CurrencyRegistry,
+  localize: (key: string) => string = (key) => key,
+): IndexEntry[] {
+  if (!dunCurrency(CHARGED, registry)) return index;
+  const label = localize(DUN_NAME_KEY);
+  const dun = moneyItems(index, CHARGED).map((entry) => {
+    const uuid = uuidOfEntry(entry);
+    return {
+      ...entry,
+      _id: dunId(entry._id),
+      uuid: uuid.slice(0, uuid.lastIndexOf('.') + 1) + dunId(entry._id),
+      name: label.includes('{name}') ? label.replace('{name}', entry.name) : `${entry.name} (dun)`,
+      system: { ...entry.system, price: { ...entry.system?.price, currency: DUN } },
+    };
+  });
+  return [...index, ...dun];
+}
+
+/** La sphère chargée de chaque sphère dun de l'index, par UUID. */
+export function chargedByDun(index: Iterable<IndexEntry>): Map<string, string> {
+  const entries = [...index];
+  const dun = new Map(moneyItems(entries, DUN).map((entry) => [entry._id, uuidOfEntry(entry)]));
+  return new Map(
+    moneyItems(entries, CHARGED).flatMap((entry) => {
+      const uuid = dun.get(dunId(entry._id));
+      return uuid ? [[uuid, uuidOfEntry(entry)] as const] : [];
+    }),
+  );
+}
+
+/** Les données de la sphère dun, depuis celles de la chargée : ce qu'il faut pour la créer. */
+export function dunItemData(charged: object): object {
+  const { name, type, img, system, _id } = charged as IndexEntry;
+  return {
+    _id: dunId(_id ?? ''),
+    name,
+    type,
+    img,
+    system: { ...system, quantity: 1, price: { ...system?.price, currency: DUN } },
+  };
 }
 
 /** Les objets de monnaie de l'index qui appartiennent à une monnaie du registre. */
@@ -144,10 +217,7 @@ export function coinValues(
   const values = new Map<string, number>();
   for (const entry of index) {
     if (entry.system?.isMoney !== true) continue;
-    values.set(
-      entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}`,
-      baseValue(entry.system.price, registry),
-    );
+    values.set(uuidOfEntry(entry), baseValue(entry.system.price, registry));
   }
   return values;
 }
@@ -227,7 +297,7 @@ function letters(n: number): string {
  * lettre (jamais confondu avec la quantité qui le suit). La première pièce de chaque valeur a la
  * valeur seule (« ×5mk ») ; les autres y ajoutent le nom de l'objet lu en jeu (« ×5mk-<nom> »).
  */
-function identifiers(labels: { value: string; name: string }[]): string[] {
+function identifiers(labels: { value: string; name: string; dun?: boolean }[]): string[] {
   const taken = new Set<string>();
   const unique = (base: string) => {
     let id = base;
@@ -235,12 +305,15 @@ function identifiers(labels: { value: string; name: string }[]): string[] {
     taken.add(id.toLowerCase());
     return id;
   };
-  return labels.map(({ value, name }) => {
-    const plain = value ? `×${value}` : '';
+  const label = ({ value, name, dun }: (typeof labels)[number]) => {
+    const plain = value ? `×${value}${dun ? '-dun' : ''}` : '';
     if (plain && !taken.has(plain.toLowerCase())) return unique(plain);
     const named = slug(name) || 'coin';
     return unique(plain ? `${plain}-${named}` : `×${named}`);
-  });
+  };
+  // Les dun en dernier : leur présence ne change pas l'identifiant des autres pièces.
+  const ids = new Map([...labels].sort((a, b) => +!!a.dun - +!!b.dun).map((l) => [l, label(l)]));
+  return labels.map((l) => ids.get(l)!);
 }
 
 /**
@@ -252,7 +325,7 @@ function identifiers(labels: { value: string; name: string }[]): string[] {
  * avec un marchand sont de toute façon décidées par le module (`payment.ts`).
  * L'abréviation, qu'Item Piles n'affiche que là où le module ne remplace pas son texte, dit la valeur
  * de la pièce (« 2×50mk ») plutôt que le nom d'une couleur au hasard, et sert aux montants en texte
- * (`identifiers`).
+ * (`identifiers`). Les sphères dun de l'index (`withDun`) suivent les chargées de même valeur.
  */
 export function buildCurrencies(
   currencyId: string | undefined,
@@ -262,14 +335,21 @@ export function buildCurrencies(
 ): ItemPilesCurrency[] {
   const currency = currencyId ? registry[currencyId] : undefined;
   if (!currencyId || !currency) return [];
-  const items = valuedMoneyItems(currencyId, registry, index);
+  const entries = [...index];
+  const items = valuedMoneyItems(currencyId, registry, entries);
   if (!items.length) return [];
+  const dun = dunCurrency(currencyId, registry);
+  if (dun) {
+    items.push(...valuedMoneyItems(dun, registry, entries));
+    items.sort((a, b) => b.value - a.value); // tri stable : chargées d'abord.
+  }
   const largest = items[0]!.value;
-  const format = valueFormat(currencyId, registry, index, localize);
+  const format = valueFormat(currencyId, registry, entries, localize);
   const ids = identifiers(
     items.map(({ entry, value }) => ({
       value: format ? formatValue(value, format).replace(/\s+/g, '') : '',
       name: entry.name,
+      dun: !!dun && entry.system?.price?.currency === dun,
     })),
   );
 
@@ -279,7 +359,7 @@ export function buildCurrencies(
     name: entry.name,
     img: entry.img ?? '',
     abbreviation: `{#}${ids[position]}`,
-    data: { uuid: entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}` },
+    data: { uuid: uuidOfEntry(entry) },
     exchangeRate: clean(value / largest),
   }));
 }
@@ -288,14 +368,16 @@ interface StoredCurrency {
   primary?: boolean;
   abbreviation?: string;
   exchangeRate?: number;
-  data?: { uuid?: string };
+  data?: { uuid?: string; item?: object };
 }
 
 /**
  * Faut-il réécrire les monnaies d'Item Piles ? Oui si elles sont vides, ou si toutes viennent du
  * compendium et qu'elles diffèrent de la cible : autre monnaie, autres taux ou autre monnaie
  * principale, autres abréviations (mondes réglés par une version précédente). Une liste que le MJ a réduite ou complétée
- * de ses objets reste la sienne.
+ * de ses objets reste la sienne. Les sphères dun suivent le registre : toutes les chargées sans
+ * aucune dun, c'est une liste d'avant l'activation du Handbook ; des dun hors de la cible, une liste
+ * d'avant sa désactivation.
  */
 export function currenciesAreStale(
   stored: StoredCurrency[],
@@ -305,12 +387,21 @@ export function currenciesAreStale(
   if (!target.length) return false;
   if (!stored.length) return true;
   const managedUuids = new Set<string | undefined>(managed.map(({ data }) => data.uuid));
-  if (!stored.every(({ data }) => managedUuids.has(data?.uuid))) return false;
+  const ours = (uuid?: string) => managedUuids.has(uuid) || isDunUuid(uuid);
+  if (!stored.every(({ data }) => ours(data?.uuid))) return false;
   const byUuid = new Map(target.map((currency) => [currency.data.uuid, currency]));
+  const uuids = new Set(stored.map(({ data }) => data?.uuid));
+  const missesDun =
+    target.some(({ data }) => isDunUuid(data.uuid)) &&
+    !stored.some(({ data }) => isDunUuid(data?.uuid)) &&
+    target.every(({ data }) => isDunUuid(data.uuid) || uuids.has(data.uuid));
+  if (missesDun) return true;
   return stored.some(({ data, exchangeRate, primary, abbreviation }) => {
     const wanted = byUuid.get(data?.uuid ?? '');
     return (
       !wanted ||
+      // Item Piles ne sait pas charger une sphère dun : il lui faut les données de l'objet.
+      (isDunUuid(data?.uuid) && !data?.item) ||
       wanted.exchangeRate !== exchangeRate ||
       wanted.primary !== !!primary ||
       wanted.abbreviation !== abbreviation
@@ -372,7 +463,8 @@ export interface ListedCurrency {
 /**
  * Une liste de monnaies mélangée parmi les pièces de même valeur, de la plus forte à la plus faible :
  * Item Piles prend toujours la première de la liste à valeur égale, pour l'aperçu comme pour
- * l'échange. La monnaie principale est la première des plus grosses pièces.
+ * l'échange. La monnaie principale est la première des plus grosses pièces. Les sphères dun restent
+ * derrière les chargées de même valeur.
  */
 export function shuffleCurrencies<T extends ListedCurrency>(
   list: T[],
@@ -388,7 +480,8 @@ export function shuffleCurrencies<T extends ListedCurrency>(
       const j = Math.floor(random() * (i + 1));
       [group[i], group[j]] = [group[j]!, group[i]!];
     }
-    result.push(...group);
+    const dun = (currency: T) => isDunUuid(currency.data?.uuid);
+    result.push(...group.filter((c) => !dun(c)), ...group.filter(dun));
     start = end;
   }
   return result.map((currency, position) => ({
@@ -411,11 +504,17 @@ export function isShuffleOf(stored: ListedCurrency[], reference: ListedCurrency[
   return descending && keys(stored) === keys(reference);
 }
 
+/** Une liste de monnaies sans ses sphères dun. */
+export const withoutDun = <T extends ListedCurrency>(list: T[]): T[] =>
+  list.filter(({ data }) => !isDunUuid(data?.uuid));
+
 /** Les informations de prix d'un échange, telles qu'Item Piles les garde dans sa carte de chat. */
 export interface TradePriceInformation {
   totalCurrencyCost?: number;
   finalPrices?: ListedCurrency[];
   buyerChange?: ListedCurrency[];
+  /** La part payée en sphères dun, en valeur de base (écrite par le module). */
+  cosmereDun?: number;
 }
 
 /**

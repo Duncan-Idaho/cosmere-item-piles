@@ -3,9 +3,24 @@
 // pièce de la liste à valeur égale, pour l'aperçu comme pour l'échange : la couleur des sphères
 // rendues est tirée au hasard, mais connue d'avance. Un marchand dont le MJ a configuré lui-même les
 // monnaies n'est pas touché.
-import { isShuffleOf, shuffleCurrencies, type ListedCurrency } from './currencies';
+import { MODULE_ID } from './constants';
+import { isShuffleOf, shuffleCurrencies, withoutDun, type ListedCurrency } from './currencies';
 
 type Target = object;
+
+/** Le drapeau d'un marchand (espace du module) : sa commission sur les sphères dun, en pour cent. */
+export const FEE_FLAG = 'dunFee';
+
+/** Une commission en pour cent entiers, de 0 à 100 ; 0 pour ce qui n'en est pas une. */
+export function cleanFee(value: unknown): number {
+  const fee = Math.round(Number(value));
+  return Number.isFinite(fee) ? Math.min(100, Math.max(0, fee)) : 0;
+}
+
+export function merchantFee(merchant: Target): number {
+  const { flags } = merchant as { flags?: Record<string, Record<string, unknown> | undefined> };
+  return cleanFee(flags?.[MODULE_ID]?.[FEE_FLAG]);
+}
 
 export interface MerchantApi {
   CURRENCIES: ListedCurrency[];
@@ -21,9 +36,21 @@ function merchantList(api: MerchantApi, merchant: Target): ListedCurrency[] {
     .filter((currency) => !(currency as { secondary?: boolean }).secondary);
 }
 
-/** Les monnaies du marchand sont-elles gérées par le module (celles du monde, mélangées ou non) ? */
+/**
+ * Les monnaies du marchand sont-elles gérées par le module (celles du monde, mélangées ou non) ? Un
+ * tirage d'avant l'arrivée des sphères dun (ou d'après leur départ) l'est aussi : seules les autres
+ * pièces comptent.
+ */
 export function isManaged(api: MerchantApi, merchant: Target, reference = api.CURRENCIES): boolean {
-  return isShuffleOf(merchantList(api, merchant), reference);
+  const list = merchantList(api, merchant);
+  return isShuffleOf(list, reference) || isShuffleOf(withoutDun(list), withoutDun(reference));
+}
+
+/** Retire les marchands du module dont le tirage n'a pas les mêmes sphères dun que le monde. */
+export async function refreshMerchantDun(api: MerchantApi, merchant: Target): Promise<boolean> {
+  if (!api.isItemPileMerchant(merchant)) return false;
+  if (merchantList(api, merchant).length === api.CURRENCIES.length) return false;
+  return shuffleMerchant(api, merchant);
 }
 
 /** Donne au marchand un nouveau tirage des monnaies du monde, s'il n'a pas de monnaies du MJ. */

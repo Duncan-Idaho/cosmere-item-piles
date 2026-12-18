@@ -8,7 +8,12 @@ export const PREFIX = 'Banc auto';
 
 export interface Coin {
   uuid: string;
+  /** Le nom de la monnaie dans Item Piles : « <objet> (dun) » pour une sphère dun. */
   name: string;
+  /** Le nom de l'objet, le même pour une sphère chargée et la même dun. */
+  item: string;
+  /** La monnaie du prix de l'objet : l'état d'une sphère. */
+  state: string;
   value: number;
   abbreviation: string;
 }
@@ -31,10 +36,14 @@ export function install({ prefix }: { prefix: string }): void {
   const coinList = async (): Promise<Coin[]> => {
     const list = [];
     for (const currency of api().CURRENCIES) {
-      const item = await w.fromUuid(currency.data.uuid);
+      // Une sphère dun n'a pas de document : ses données sont écrites dans la monnaie.
+      const item =
+        (await w.fromUuid(currency.data.uuid)) ?? new w.Item.implementation(currency.data.item);
       list.push({
         uuid: currency.data.uuid,
-        name: item.name,
+        name: currency.name,
+        item: item.name,
+        state: item.system.price.currency,
         value: item.system.price.baseValue,
         abbreviation: currency.abbreviation,
       });
@@ -49,7 +58,12 @@ export function install({ prefix }: { prefix: string }): void {
     let total = 0;
     for (const coin of coins) {
       const quantity = actor.items
-        .filter((item: any) => item.name === coin.name && item.system.isMoney)
+        .filter(
+          (item: any) =>
+            item.name === coin.item &&
+            item.system.isMoney &&
+            item.system.price.currency === coin.state,
+        )
         .reduce((sum: number, item: any) => sum + item.system.quantity, 0);
       if (quantity) counts[coin.name] = quantity;
       total += quantity * coin.value;
@@ -80,7 +94,9 @@ export function install({ prefix }: { prefix: string }): void {
   const create = async (spec: ActorSpec): Promise<string> => {
     const items: object[] = (spec.items ?? []).map(goods);
     for (const { uuid, quantity } of spec.coins ?? []) {
-      const data = (await w.fromUuid(uuid)).toObject();
+      const document = await w.fromUuid(uuid);
+      const currency = api().CURRENCIES.find((c: any) => c.data.uuid === uuid);
+      const data = document?.toObject() ?? foundry.utils.deepClone(currency.data.item);
       data.system.quantity = quantity;
       items.push(data);
     }

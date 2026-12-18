@@ -23,6 +23,7 @@ const results: { world: string; name: string; status: string; detail?: string }[
 async function play(browser: Browser, world: World) {
   for (const scenario of scenarios) {
     if (values.only && !scenario.name.includes(values.only)) continue;
+    if (scenario.when && !scenario.when(world)) continue;
     const sessions = [world.gm, world.player, world.player2];
     for (const session of sessions) session.errors.length = 0;
     let failure: string | undefined;

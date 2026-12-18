@@ -3,10 +3,10 @@
 // qui l'emploient remplacent aussi ce qu'Item Piles importe sans le faire servir ici (sockets, API,
 // fenêtres).
 import { vi } from 'vitest';
-import { buildCurrencies } from '../../src/currencies';
+import { buildCurrencies, chargedByDun, dunItemData, withDun } from '../../src/currencies';
 import type { CurrencyContext } from '../../src/currency-context';
 import { buildIntegration } from '../../src/item-piles';
-import { fullSpheres, index, registry } from '../fixtures/currencies';
+import { fullSpheres, index, registry, registryWithDun } from '../fixtures/currencies';
 
 const clone = <T>(value: T): T =>
   value && typeof value === 'object'
@@ -70,20 +70,29 @@ export class FakeActor {
   }
 }
 
-export function createWorld(currencyId: 'spheres' | 'boxings' = 'spheres') {
-  const entries = currencyId === 'spheres' ? fullSpheres() : index();
+export function createWorld(currencyId: 'spheres' | 'boxings' = 'spheres', { dun = false } = {}) {
+  const known = dun ? registryWithDun() : registry();
+  const entries = withDun(currencyId === 'spheres' ? fullSpheres() : index(), known);
   const context: CurrencyContext = {
-    registry: registry(),
+    registry: known,
     index: entries,
     currencyId,
     localize: (key) => (key === 'COSMERE_ITEM_PILES.Units.chip' ? 'cp' : key),
   };
   const physical = { schema: { fields: { quantity: {}, price: {} } } };
   const integration = buildIntegration({ loot: physical, equipment: physical }, () => context);
-  const currencies = buildCurrencies(currencyId, registry(), entries, context.localize);
+  const currencies = buildCurrencies(currencyId, known, entries, context.localize);
   /** L'objet de chaque monnaie, tel que le compendium le donne. */
+  const states = chargedByDun(entries);
   const coinData = new Map(
     currencies.map((currency) => {
+      const charged = states.get(currency.data.uuid);
+      if (charged) {
+        const data = dunItemData(entries.find((e) => charged.endsWith(e._id))!);
+        // Comme en jeu : Item Piles ne trouve pas de document dun, il lit l'objet écrit à côté.
+        currency.data.item = data;
+        return [currency.data.uuid, clone(data) as Record<string, unknown>];
+      }
       const entry = entries.find((e) => currency.data.uuid.endsWith(e._id))!;
       return [currency.data.uuid, clone(entry) as unknown as Record<string, unknown>];
     }),
@@ -131,8 +140,11 @@ export function createWorld(currencyId: 'spheres' | 'boxings' = 'spheres') {
     return new FakeItem({ ...data, _id: `coins${ids++}` });
   };
   const largest = currencyId === 'spheres' ? 200 : 100;
-  const uuidOf = (value: number) =>
-    currencies.find((c) => Math.abs(c.exchangeRate * largest - value) < 1e-9)!.data.uuid;
+  const uuidOf = (value: number, dunState = false) =>
+    currencies.find(
+      (c) =>
+        Math.abs(c.exchangeRate * largest - value) < 1e-9 && states.has(c.data.uuid) === dunState,
+    )!.data.uuid;
 
   /** Un objet à vendre, au prix donné en dénomination de base. */
   const goods = (price: number, quantity = 1) =>
@@ -159,6 +171,7 @@ export function createWorld(currencyId: 'spheres' | 'boxings' = 'spheres') {
   const player = (items: FakeItem[] = []) => new FakeActor('joueur', items);
 
   return {
+    states,
     context,
     integration,
     currencies,

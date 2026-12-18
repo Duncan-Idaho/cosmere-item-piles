@@ -7,6 +7,8 @@
 // de réserve limitée, le marchand ne rend à l'acheteur que ses propres sphères, et la fenêtre annonce
 // ce qui est perdu.
 import {
+  chargedByDun,
+  clean,
   coinValues,
   formatValue,
   primaryBaseValue,
@@ -15,7 +17,8 @@ import {
   type ValueFormat,
 } from './currencies';
 import type { CurrencyContext } from './currency-context';
-import { realisticPayment, type Holdings, type Payment, type PaymentCoin } from './payment';
+import { merchantFee } from './merchants';
+import { spherePayment, type Holdings, type Payment, type PaymentCoin } from './payment';
 
 /** Une monnaie telle qu'Item Piles la décrit pour un acteur ou dans un paiement. */
 export interface CurrencyEntry {
@@ -42,6 +45,7 @@ export interface TradeApi {
   getActorFlagData(target: object): {
     infiniteCurrencies?: boolean;
     overrideCurrencies?: CurrencyEntry[] | false;
+    openTimes?: { status?: string };
   };
   getPricesForItem(
     item: unknown,
@@ -65,7 +69,7 @@ function merchantCoins(api: TradeApi, merchant: object): CurrencyEntry[] {
 }
 
 /** Ce que possède un acteur, ou une réserve infinie pour un marchand qui en a une. */
-function holdingsOf(api: TradeApi, actor: object): Holdings {
+export function holdingsOf(api: TradeApi, actor: object): Holdings {
   if (api.isItemPileMerchant(actor) && api.getActorFlagData(actor).infiniteCurrencies) {
     return 'infinite';
   }
@@ -75,6 +79,37 @@ function holdingsOf(api: TradeApi, actor: object): Holdings {
     if (uuid) holdings.set(uuid, (holdings.get(uuid) ?? 0) + (Number(entry.quantity) || 0));
   }
   return holdings;
+}
+
+/** Les pièces d'un marchand selon leur état, dans l'ordre de sa liste. */
+export interface MerchantCoins {
+  charged: PaymentCoin[];
+  dun: PaymentCoin[];
+  /** La plus petite pièce, en valeur de base : l'unité des `PaymentCoin`. */
+  smallest: number;
+}
+
+/** `undefined` si le module ne connaît pas toutes les pièces du marchand (liste du MJ). */
+export function readMerchantCoins(
+  api: TradeApi,
+  context: CurrencyContext,
+  merchant: object,
+): MerchantCoins | undefined {
+  const smallest = smallestCoinValue(context.currencyId, context.registry, context.index);
+  if (!smallest) return undefined;
+  const values = coinValues(context.registry, context.index);
+  const states = chargedByDun(context.index);
+  const coins: MerchantCoins = { charged: [], dun: [], smallest };
+  for (const entry of merchantCoins(api, merchant)) {
+    const uuid = uuidOf(entry);
+    const value = uuid ? values.get(uuid) : undefined;
+    if (!uuid || !value) return undefined;
+    coins[states.has(uuid) ? 'dun' : 'charged'].push({
+      key: uuid,
+      units: Math.round(value / smallest),
+    });
+  }
+  return coins;
 }
 
 /**
@@ -88,28 +123,21 @@ export function tradePayment(
   buyer: object,
   totalCost: number,
 ): Payment | undefined {
-  const smallest = smallestCoinValue(context.currencyId, context.registry, context.index);
-  if (!smallest) return undefined;
-  const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
-  const values = coinValues(context.registry, context.index);
   const selling = api.isItemPileMerchant(seller);
   const merchant = selling ? seller : buyer;
-
-  const coins: PaymentCoin[] = [];
-  for (const entry of merchantCoins(api, merchant)) {
-    const uuid = uuidOf(entry);
-    const value = uuid ? values.get(uuid) : undefined;
-    if (!uuid || !value) return undefined;
-    coins.push({ key: uuid, units: Math.round(value / smallest) });
-  }
-  const price = Math.round((totalCost * primary) / smallest);
-  return realisticPayment({
-    price,
-    coins,
+  const coins = readMerchantCoins(api, context, merchant);
+  if (!coins) return undefined;
+  const primary = primaryBaseValue(context.currencyId, context.registry, context.index);
+  return spherePayment({
+    price: Math.round((totalCost * primary) / coins.smallest),
+    charged: coins.charged,
+    dun: coins.dun,
     payer: holdingsOf(api, buyer),
     receiver: holdingsOf(api, seller),
     // Seule la monnaie rendue par le marchand se limite à sa réserve, pas celle que rend un joueur.
     limitChange: selling && !!context.limitedChange,
+    dunFirst: selling,
+    fee: merchantFee(merchant),
   });
 }
 
@@ -122,16 +150,22 @@ export interface ItemPrices {
   sellerReceive?: CurrencyEntry[];
   buyerChange?: CurrencyEntry[];
   sellerChangeGiven?: CurrencyEntry[];
+  /**
+   * Ajouté par le module, pour la carte de chat : la valeur payée en sphères dun, monnaie déduite. Il
+   * suit `priceInformation`, qu'Item Piles garde dans son message.
+   */
+  cosmereDun?: number;
 }
 
-/** L'alerte de la fenêtre quand le marchand ne peut pas tout rendre : la perte, en valeur. */
-export function lossWarning(
+/** Une alerte de la fenêtre qui annonce un montant : monnaie perdue, commission. */
+export function amountWarning(
+  key: string,
   value: number,
   format: ValueFormat,
   localize: (key: string) => string,
 ): string {
   const amount = formatValue(value, format).replace(/ /g, '\u00a0');
-  return localize('COSMERE_ITEM_PILES.Trade.Loss').replace('{amount}', amount);
+  return localize(key).replace('{amount}', amount);
 }
 
 /**
@@ -139,6 +173,7 @@ export function lossWarning(
  * entrées viennent des monnaies de chaque acteur (objets d'inventaire à retirer ou à compléter). La
  * monnaie que le vendeur n'a pas est donnée quand même, comme le fait Item Piles, sauf avec
  * l'option de réserve limitée, où le paiement du module ne contient que ce qu'il possède.
+ * « short » : les sphères de l'acheteur ne suffisent pas, commission retenue ; l'échange est à refuser.
  */
 export function rewriteTradePrices(
   api: TradeApi,
@@ -146,12 +181,13 @@ export function rewriteTradePrices(
   seller: object,
   buyer: object,
   prices: ItemPrices,
-): boolean {
+): boolean | 'short' {
   const total = Number(prices.totalCurrencyCost);
   if (!prices.canBuy || !prices.primary || !(total > 0)) return false;
   if ((prices.finalPrices ?? []).some((entry) => !entry.isCurrency && entry.quantity)) return false;
   const payment = tradePayment(api, context, seller, buyer, total);
   if (!payment) return false;
+  if (payment.short) return 'short';
 
   const byUuid = (entries: CurrencyEntry[]) =>
     new Map(primaries(entries).map((entry) => [uuidOf(entry), entry]));
@@ -170,6 +206,13 @@ export function rewriteTradePrices(
   const given = entries(payment.given, fromBuyer);
   const change = entries(payment.change, fromSeller);
   if (given.length !== payment.given.size || change.length !== payment.change.size) return false;
+
+  const states = chargedByDun(context.index);
+  const values = coinValues(context.registry, context.index);
+  const dunIn = (coins: Map<string, number>) =>
+    [...coins].reduce((sum, [uuid, n]) => sum + (states.has(uuid) ? n * values.get(uuid)! : 0), 0);
+  const dun = clean(dunIn(payment.given) - dunIn(payment.change));
+  if (dun > 0) prices.cosmereDun = dun;
 
   prices.finalPrices = given;
   prices.sellerReceive = given.map((entry) => ({ ...entry }));
@@ -224,7 +267,15 @@ export function coinLabel(
   return shown ? `${label} (${shown})` : label;
 }
 
-function coinLine(text: string, source: string, imageFirst: boolean): HTMLElement {
+/** Classe des images de sphères dun : en gris, pour les distinguer des chargées. */
+const DUN_CLASS = 'cosmere-item-piles-dun';
+
+export function coinLine(
+  text: string,
+  source: string,
+  imageFirst: boolean,
+  dun = false,
+): HTMLElement {
   const line = document.createElement('div');
   line.style.display = 'flex';
   line.style.alignItems = 'center';
@@ -233,6 +284,7 @@ function coinLine(text: string, source: string, imageFirst: boolean): HTMLElemen
   container.style[imageFirst ? 'marginRight' : 'marginLeft'] = '0.25rem';
   const img = document.createElement('img');
   img.className = 'item-piles-img';
+  if (dun) img.classList.add(DUN_CLASS);
   img.src = source;
   container.append(img);
   const label = document.createElement('span');
@@ -254,6 +306,12 @@ function renderPayment(
   const original = [...root.querySelectorAll<HTMLElement>('.item-piles-bottom-divider')].find(
     (element) => element.style.display === 'grid' || element.style.gridTemplateColumns,
   );
+  // Le bouton que le module avait bloqué redevient celui d'Item Piles.
+  const confirm = root.querySelector<HTMLButtonElement>('footer button');
+  if (confirm?.dataset.cosmereShort) {
+    delete confirm.dataset.cosmereShort;
+    confirm.disabled = false;
+  }
   if (!original || original.classList.contains(SHOWN)) return;
   root.querySelector(`.${SHOWN}`)?.remove();
   original.style.removeProperty('display');
@@ -268,7 +326,8 @@ function renderPayment(
   const payment = tradePayment(api, context, seller, buyer, Number(group.totalCost));
   if (!payment) return;
 
-  const merchant = api.isItemPileMerchant(seller) ? seller : buyer;
+  const selling = api.isItemPileMerchant(seller);
+  const merchant = selling ? seller : buyer;
   const entries = new Map(merchantCoins(api, merchant).map((entry) => [uuidOf(entry), entry]));
   const [payLabel, receiveLabel, payColumn, receiveColumn] = [
     ...original.children,
@@ -277,11 +336,12 @@ function renderPayment(
 
   const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
   const values = coinValues(context.registry, context.index);
+  const states = chargedByDun(context.index);
   const line = (uuid: string, n: number, imageFirst: boolean) => {
     const entry = entries.get(uuid);
     if (!entry) return undefined;
     const text = coinLabel(entry.name ?? '', n, values.get(uuid), format);
-    return coinLine(text, entry.img ?? '', imageFirst);
+    return coinLine(text, entry.img ?? '', imageFirst, states.has(uuid));
   };
 
   const shown = original.cloneNode(false) as HTMLElement;
@@ -312,15 +372,27 @@ function renderPayment(
     }
   }
   shown.append(payLabel.cloneNode(true), receiveLabel.cloneNode(true), pay, receive);
-  if (payment.lost) {
-    const smallest = smallestCoinValue(context.currencyId, context.registry, context.index)!;
+  const warn = (text: string) => {
     const warning = document.createElement('p');
     warning.className = 'notification warning';
     warning.setAttribute('role', 'alert');
     warning.style.gridColumn = '1 / -1';
     warning.style.margin = '0.5rem 0 0';
-    warning.textContent = lossWarning(payment.lost * smallest, format ?? { unit: '' }, localize);
+    warning.textContent = text;
     shown.append(warning);
+  };
+  const smallest = smallestCoinValue(context.currencyId, context.registry, context.index)!;
+  const amount = (key: string, units: number) =>
+    amountWarning(key, units * smallest, format ?? { unit: '' }, localize);
+  if (payment.lost) warn(amount('COSMERE_ITEM_PILES.Trade.Loss', payment.lost));
+  // La commission d'un marchand qui paie en dun est pour lui, pas pour le joueur.
+  if (payment.fee && selling) warn(amount('COSMERE_ITEM_PILES.Trade.Fee', payment.fee));
+  if (payment.short) {
+    warn(localize('COSMERE_ITEM_PILES.Trade.Short'));
+    if (confirm && !confirm.disabled) {
+      confirm.disabled = true;
+      confirm.dataset.cosmereShort = 'true';
+    }
   }
   original.style.display = 'none';
   original.after(shown);
