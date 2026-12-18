@@ -101,6 +101,7 @@ describe('paiement réécrit avant qu’Item Piles ne l’applique', () => {
     ).toEqual([
       [0.5, 1],
       [0.25, 1],
+      [1, 0], // la monnaie principale, qu'Item Piles cherche toujours là.
     ]);
   });
 

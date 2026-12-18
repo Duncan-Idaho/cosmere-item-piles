@@ -99,16 +99,29 @@ describe('achat payé en dun', () => {
     const prices = item_piles.payment(seller, buyer, item);
     expect(prices.canBuy).toBe(true);
     expect(rewriteTradePrices(api(), context, seller, buyer, prices)).toBe(true);
-    expect(prices.finalPrices!.map((e) => [e.data!.uuid, e.quantity])).toEqual([
-      [uuidOf(200, true), 1],
-    ]);
+    const paid = prices.finalPrices!.filter((e) => e.quantity);
+    expect(paid.map((e) => [e.data!.uuid, e.quantity])).toEqual([[uuidOf(200, true), 1]]);
     expect(prices.buyerChange!.map((e) => [e.data!.uuid, e.quantity])).toEqual([[uuidOf(50), 1]]);
     expect(prices.cosmereDun).toBe(200);
 
-    const { updated } = await applied(buyer, prices.finalPrices!, true);
+    const { updated } = await applied(buyer, paid, true);
     expect(updated.map(state)).toEqual([['dun', 0]]);
     const { created } = await applied(seller, prices.sellerReceive!);
     expect(created.map(state)).toEqual([['dun', 1]]);
+  });
+
+  it('Item Piles sait additionner deux achats payés sans la monnaie principale', () => {
+    for (const dun of [true, false]) {
+      const { context, coins, uuidOf, goods, merchant, player } = world();
+      const item = goods(50);
+      const seller = merchant([item], { infiniteCurrencies: true });
+      const buyer = player([coins(uuidOf(50, dun), 1)]);
+      const prices = item_piles.payment(seller, buyer, item);
+      expect(rewriteTradePrices(api(), context, seller, buyer, prices)).toBe(true);
+      // Ce que fait `_updateExistingMerchantMessage` pour la carte de chat.
+      const total = 2 * prices.totalCurrencyCost!;
+      expect(() => item_piles.PileUtilities.getPriceArray(total, prices.finalPrices)).not.toThrow();
+    }
   });
 
   it('un acheteur qui n’a que des dun peut acheter', () => {

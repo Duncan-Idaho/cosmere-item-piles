@@ -24,6 +24,11 @@ Lire le code d'une dépendance à son tag (clone en lecture seule hors du dépô
   `price.denomination`, `price.baseValue`) ; monnaies : `cosmereRPG.api.registerCurrency`
   (`src/system/api/currency.ts`) et `CONFIG.COSMERE.currencies`. Le compendium `cosmere-rpg.items` mêle objets de
   monnaie Stormlight et Mistborn.
+- Sphères dun : le Handbook déclare la monnaie `dun` au registre, mais aucun compendium (ni le sien, ni celui du
+  système) n'a d'objet dun. Une sphère dun est la sphère chargée, même nom, avec `price.currency` à `dun`. Le module
+  leur donne un UUID fictif et écrit les données de l'objet dans la monnaie d'Item Piles ; `system.price.currency` dans
+  `ITEM_SIMILARITIES` empêche les deux états de fusionner. Commission d'un marchand : drapeau
+  `flags.cosmere-item-piles.dunFee` de son acteur (pour cent).
 - Feuilles d'acteur du système 3.x : **AppV2** (`ActorSheetV2`, `src/system/applications/actor/base.ts`), déjà en
   Foundry 13 : `render(options)`, pas `render(force, options)` ni `_state`.
 - Item Piles : n'utiliser que son API publique (`game.itempiles.API.addSystemIntegration`, hook `item-piles-ready`,

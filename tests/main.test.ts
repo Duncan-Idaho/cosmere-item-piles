@@ -187,7 +187,7 @@ describe('hooks du module', () => {
         { _source: flags({ source, target: 'b', priceInformation: before }) },
         flags({ priceInformation: after }),
       );
-    fire('item-piles-tradeItems', 'a', 'b', { cosmereDun: 5 });
+    fire('item-piles-tradeItems', { uuid: 'a' }, 'b', { cosmereDun: 5 });
     update('autre');
     expect(calls.addDunToMerged).not.toHaveBeenCalled();
     update('a');

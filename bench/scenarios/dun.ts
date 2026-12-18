@@ -199,6 +199,8 @@ export const dunScenarios: Scenario[] = [
         ],
       });
       const page = await openExchange(world, merchant);
+      const bar = page.locator(`${MERCHANT} .cosmere-item-piles-exchange-button`);
+      assert.match(nbsp((await bar.textContent()) ?? ''), /\(150 mk\)/);
       const input = page.locator(`${EXCHANGE} input[type="number"]`);
       const button = page.locator(`${EXCHANGE} [data-action="exchange"]`);
       assert.equal(await input.inputValue(), '0', 'trois dépassent le stock');

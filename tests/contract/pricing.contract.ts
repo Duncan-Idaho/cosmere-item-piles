@@ -144,7 +144,7 @@ describe('paiement qu’Item Piles calcule puis applique', () => {
     const buyer = player([coins(uuidOf(5), 1)]);
     const prices = payment(seller, buyer, item);
     expect(rewriteTradePrices(api(), context, seller, buyer, prices)).toBe(true);
-    expect(prices.finalPrices!.map((e) => e.quantity)).toEqual([1]);
+    expect(prices.finalPrices!.map((e) => e.quantity).filter(Boolean)).toEqual([1]);
     expect(prices.buyerChange!.map((e) => e.quantity)).toEqual([2]);
   });
 });

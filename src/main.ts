@@ -65,6 +65,9 @@ on.call(Hooks, 'item-piles-openInterface', (_app: unknown, merchant: object) => 
   if (itempiles && merchant) void prepareMerchant(itempiles, merchant);
 });
 
+const uuidOf = (party: unknown) =>
+  typeof party === 'string' ? party : (party as { uuid?: string } | null)?.uuid;
+
 // La part payée en dun du dernier échange, pour la carte de chat qui le recevra.
 let lastDun = { parties: '', value: 0 };
 interface TradeFlags {
@@ -86,7 +89,7 @@ on.call(Hooks, 'preUpdateChatMessage', (message: { _source?: object }, changes: 
 // Après chaque échange, un nouveau tirage, par le MJ actif seulement (le hook est appelé partout,
 // avec les documents du vendeur et de l'acheteur, ou leurs UUID).
 on.call(Hooks, 'item-piles-tradeItems', (seller: unknown, buyer: unknown, prices?: ItemPrices) => {
-  lastDun = { parties: `${seller}|${buyer}`, value: prices?.cosmereDun ?? 0 };
+  lastDun = { parties: `${uuidOf(seller)}|${uuidOf(buyer)}`, value: prices?.cosmereDun ?? 0 };
   const itempiles = api();
   const { user, users } = foundryGame();
   if (!itempiles || !user?.id || users?.activeGM?.id !== user.id) return;

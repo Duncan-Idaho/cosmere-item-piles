@@ -276,6 +276,14 @@ describe('barre du marchand', () => {
     expect(show(true)).toEqual(['Échanger des sphères dun', 'Commission dun : 5 %']);
   });
 
+  it('le bouton dit ce que valent les dun du personnage', () => {
+    const { api, merchant, player } = table({ infinite: true, purse: { [uuidOf(10, 'dun')]: 3 } });
+    vi.stubGlobal('game', { user: { id: 'u' } });
+    document.body.innerHTML = '<div id="m"><div class="merchant-top-bar"></div></div>';
+    displayMerchantBar({ id: 'm', merchant, recipient: player }, api, read, localize);
+    expect(text(document.body).trim()).toBe('Échanger des sphères dun (30 mk)');
+  });
+
   it('pas d’échange chez un marchand fermé', () => {
     expect(show(false, { openTimes: { status: 'closed' } })).toEqual([]);
   });

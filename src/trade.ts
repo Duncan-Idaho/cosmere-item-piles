@@ -26,6 +26,7 @@ export interface CurrencyEntry {
   img?: string;
   quantity?: number;
   exchangeRate?: number;
+  primary?: boolean;
   secondary?: boolean;
   isCurrency?: boolean;
   data?: { uuid?: string; item?: unknown };
@@ -214,7 +215,11 @@ export function rewriteTradePrices(
   const dun = clean(dunIn(payment.given) - dunIn(payment.change));
   if (dun > 0) prices.cosmereDun = dun;
 
-  prices.finalPrices = given;
+  // Item Piles cherche la monnaie principale parmi `finalPrices` quand il ajoute un achat à la carte
+  // de chat du précédent, et échoue sans elle : elle y est toujours, au besoin en zéro exemplaire.
+  const primary = [...fromBuyer.values()].find((entry) => entry.primary);
+  const listed = !primary || given.some((entry) => uuidOf(entry) === uuidOf(primary));
+  prices.finalPrices = listed ? given : [...given, { ...primary, isCurrency: true, quantity: 0 }];
   prices.sellerReceive = given.map((entry) => ({ ...entry }));
   prices.buyerChange = change;
   prices.sellerChangeGiven = change.map((entry) => ({

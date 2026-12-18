@@ -2,7 +2,7 @@
 // d'échange, et l'échange lui-même, fait par le MJ (un joueur ne peut pas modifier le marchand). Le
 // joueur propose, le MJ refait le calcul avec l'état du moment et n'applique que ce qui a été annoncé.
 import { MODULE_ID } from './constants';
-import { chargedByDun, coinValues, dunCurrency, valueFormat } from './currencies';
+import { chargedByDun, coinValues, dunCurrency, formatValue, valueFormat } from './currencies';
 import type { CurrencyContext } from './currency-context';
 import { cleanFee, FEE_FLAG, merchantFee } from './merchants';
 import { exchangeDun, type Exchange } from './payment';
@@ -316,6 +316,8 @@ export interface MerchantBar {
   onFee?: () => void;
   /** L'échange, pour qui a un personnage dans la fenêtre. */
   onExchange?: () => void;
+  /** Ce que ses dun valent : Item Piles montre les deux états d'une sphère sous la même image. */
+  owned?: string;
 }
 
 /** Ajoute ou refait, en haut de la fenêtre du marchand, le bouton d'échange et la commission. */
@@ -335,7 +337,8 @@ export function renderBar(
     shown.append(button);
   };
   if (bar.onExchange) {
-    const text = localize('COSMERE_ITEM_PILES.Exchange.Button');
+    const label = localize('COSMERE_ITEM_PILES.Exchange.Button');
+    const text = bar.owned ? `${label} (${bar.owned})` : label;
     add('cosmere-item-piles-exchange-button', 'fas fa-right-left', text, bar.onExchange);
   }
   if (bar.onFee) {
@@ -506,6 +509,17 @@ interface MerchantWindow {
   recipient?: (ExchangeActor & { actor?: ExchangeActor }) | false;
 }
 
+/** La valeur des dun d'un personnage, en texte ; vide s'il n'en a pas. */
+function dunText(api: TradeApi, context: CurrencyContext, actor: object): string {
+  const values = coinValues(context.registry, context.index);
+  const total = dunOwned(api, context, actor).reduce(
+    (sum, { uuid, quantity }) => sum + quantity * (values.get(uuid) ?? 0),
+    0,
+  );
+  const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
+  return total && format ? formatValue(total, format) : '';
+}
+
 /** À chaque rendu ou changement d'un marchand : sa barre, si le monde a des sphères dun. */
 export function displayMerchantBar(
   app: MerchantWindow,
@@ -521,6 +535,7 @@ export function displayMerchantBar(
   const bar: MerchantBar = { fee: merchantFee(merchant) };
   if (foundryGame().user.isGM) bar.onFee = () => void openFee(merchant, localize);
   if (buyer?.isOwner && !isClosed(api, merchant)) {
+    bar.owned = dunText(api, readContext(), buyer);
     bar.onExchange = () => void openExchange(api, readContext, merchant, buyer, localize);
   }
   renderBar(root, bar, localize);
