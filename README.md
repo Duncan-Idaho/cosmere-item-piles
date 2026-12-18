@@ -34,6 +34,13 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
   by its value: `2 × 5 mk` is two coins of 5 mk, spaces and case ignored. Coins of equal value are told apart by the
   item name, as listed in Item Piles' currency settings (`3 × 5 mk-<item name>`); the value alone picks the first of
   them. Removing, transferring or paying an amount counts its value, paid with whatever coins the actor has;
+- dun spheres, when the Stormlight Handbook module registers their currency (nothing changes without it). A dun sphere is
+  the system's sphere, same name, with its price currency set to dun; it never stacks with infused ones:
+  - merchants accept them at full value, players spend them first, and change comes back infused;
+  - players can exchange them for infused ones in the merchant window, as far as the merchant's own spheres allow;
+  - a GM can give a merchant a fee on dun spheres (button in the merchant window, 0% by default). Players then pay with
+    infused spheres first; dun ones only complete the payment, worth their value minus the fee, with change in dun. The
+    trade window shows what the fee costs before they confirm;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
 Foundry 14 follows once the system supports it.

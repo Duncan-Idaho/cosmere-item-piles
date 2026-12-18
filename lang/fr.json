@@ -16,7 +16,35 @@
       "chip": "cp"
     },
     "Trade": {
-      "Loss": "Attention : le marchand ne peut pas vous rendre toute la monnaie. Vous perdrez {amount}."
+      "Loss": "Attention : le marchand ne peut pas vous rendre toute la monnaie. Vous perdrez {amount}.",
+      "Fee": "Ce marchand prend une commission sur les sphères dun : payer avec les vôtres vous coûte {amount} de plus.",
+      "Short": "Avec la commission de ce marchand sur les sphères dun, vous n'avez pas de quoi payer."
+    },
+    "DunName": "{name} (dun)",
+    "Chat": {
+      "Dun": "payé avec {amount} de sphères dun"
+    },
+    "Fee": {
+      "Label": "Commission dun :",
+      "Title": "Commission sur les sphères dun",
+      "Field": "Commission (%)",
+      "Save": "Enregistrer",
+      "Hint": "Ce que ce marchand garde quand il prend des sphères dun, en échange ou en paiement. À 0, elles valent autant que les chargées et les joueurs les dépensent d'abord. Au-dessus de 0, les joueurs paient d'abord en chargées."
+    },
+    "Exchange": {
+      "Button": "Échanger des sphères dun",
+      "Title": "Échanger des sphères dun",
+      "Confirm": "Échanger",
+      "Hint": "Des sphères dun contre des chargées de même valeur, dans la limite de ce que le marchand possède.",
+      "Given": "Sphères dun données :",
+      "Received": "Sphères chargées reçues :",
+      "FeeAmount": "Commission du marchand : {amount}",
+      "None": "Vous n'avez pas de sphères dun.",
+      "Impossible": "Le marchand ne peut pas réunir ce montant exact en sphères chargées. Changez les quantités.",
+      "Changed": "Cet échange n'est plus possible : quelque chose a changé entre-temps. Rien n'a été échangé.",
+      "Refused": "Vous ne pouvez pas échanger de sphères pour ce personnage.",
+      "Failed": "L'échange a échoué. Un MJ doit être connecté.",
+      "Chat": "{name} échange des sphères avec {merchant}"
     }
   }
 }

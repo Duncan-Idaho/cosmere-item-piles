@@ -25,6 +25,12 @@ export const registry = (): CurrencyRegistry => ({
   },
 });
 
+/** Le registre complété par le Handbook : les sphères dun, mêmes dénominations que les chargées. */
+export const registryWithDun = (): CurrencyRegistry => {
+  const base = registry();
+  return { ...base, dun: { ...base.spheres!, label: 'SYSTEME.Monnaie.Dun' } };
+};
+
 /** Un objet de monnaie du compendium, prix exprimé en dénomination de base comme dans le système. */
 export function coin(
   counter: number,

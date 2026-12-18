@@ -2,6 +2,7 @@
 // lignes du marchand (hook `item-piles-renderMerchantItem`) et cartes de chat des échanges
 // (`renderChatMessageHTML`). La fenêtre de confirmation garde les pièces réellement échangées.
 import {
+  clean,
   coinValues,
   formatValue,
   primaryBaseValue,
@@ -41,8 +42,28 @@ export function chatPriceTexts(
 ): (string | undefined)[] {
   const values = coinValues(context.registry, context.index);
   return priceInformation.flatMap((bought) => {
-    const text = valueText(context, tradeValue(bought, values));
+    const value = valueText(context, tradeValue(bought, values));
+    const dun = bought.cosmereDun ? valueText(context, bought.cosmereDun) : undefined;
+    const part = context.localize?.('COSMERE_ITEM_PILES.Chat.Dun') ?? '{amount} dun';
+    const text = value && dun ? `${value} (${part.replace('{amount}', dun)})` : value;
     return (bought.buyerReceive ?? []).filter((item) => !item.contained).map(() => text);
+  });
+}
+
+/**
+ * Item Piles ajoute un nouvel achat du même objet à la carte du précédent, en n'additionnant que le
+ * coût : la part payée en dun du dernier achat s'ajoute ici à celle de la carte.
+ */
+export function addDunToMerged(
+  before: TradePriceInformation[],
+  after: TradePriceInformation[],
+  lastDun: number,
+): void {
+  if (!lastDun) return;
+  before.forEach((old, i) => {
+    const merged = after[i];
+    if (!merged || !(Number(merged.totalCurrencyCost) > Number(old.totalCurrencyCost))) return;
+    merged.cosmereDun = clean((old.cosmereDun ?? 0) + lastDun);
   });
 }
 

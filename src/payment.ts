@@ -27,6 +27,8 @@ export interface PaymentInput {
   receiver: Holdings;
   /** La monnaie rendue se limite à ce que possède `receiver` : rien n'est créé. */
   limitChange?: boolean;
+  /** Les pièces de la monnaie rendue, si ce ne sont pas celles du paiement. */
+  changeCoins?: PaymentCoin[];
 }
 
 export interface Payment {
@@ -36,6 +38,10 @@ export interface Payment {
   change: Map<string, number>;
   /** Ce que le payeur perd, faute de monnaie à lui rendre, en plus petites pièces (absent : rien). */
   lost?: number;
+  /** Ce que la commission du marchand retient sur les sphères dun données (absent : rien). */
+  fee?: number;
+  /** Les pièces du payeur suffisent à leur valeur, mais pas une fois la commission retenue. */
+  short?: boolean;
 }
 
 /** Au-delà, le calcul serait trop lourd : on laisse Item Piles faire. */
@@ -168,6 +174,7 @@ export function realisticPayment({
   payer,
   receiver,
   limitChange = false,
+  changeCoins = coins,
 }: PaymentInput): Payment | undefined {
   if (!Number.isInteger(price) || price < 0 || !coins.length) return undefined;
   if (price === 0) return { given: new Map(), change: new Map() };
@@ -186,7 +193,7 @@ export function realisticPayment({
 
   const reserve =
     limitChange && receiver !== 'infinite'
-      ? changeFromReserve(coins, receiver, limit - price)
+      ? changeFromReserve(changeCoins, receiver, limit - price)
       : undefined;
 
   // La moindre perte, puis le moins de pièces échangées, puis le moins de monnaie rendue.
@@ -198,7 +205,7 @@ export function realisticPayment({
     const lost = due - returned;
     const cost =
       best[amount]! +
-      (reserve ? reserve.count(returned) : total(makeChange(returned, coins, receiver)));
+      (reserve ? reserve.count(returned) : total(makeChange(returned, changeCoins, receiver)));
     if (!choice || lost < choice.lost || (lost === choice.lost && cost < choice.cost)) {
       choice = { amount, returned, lost, cost };
     }
@@ -207,7 +214,170 @@ export function realisticPayment({
   const { amount, returned, lost } = choice;
   return {
     given: pickCoins(rebuild(amount), coins, payer),
-    change: reserve ? reserve.pick(returned) : makeChange(returned, coins, receiver),
+    change: reserve ? reserve.pick(returned) : makeChange(returned, changeCoins, receiver),
     ...(lost > 0 && { lost }),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Les deux états d'une sphère. Sans commission, le payeur se défait d'abord de ses dun, et la monnaie
+// lui revient en chargées. Avec une commission, une dun vaut moins chez ce marchand : le payeur donne
+// d'abord ses chargées, et ne complète en dun que ce qui manque. La commission est retenue sur ce
+// complément, et sa monnaie est rendue en dun : un petit achat n'est pas un échange gratuit.
+
+export interface SpherePaymentInput {
+  price: number;
+  charged: PaymentCoin[];
+  /** Les mêmes pièces déchargées ; vide quand le monde n'a pas cette monnaie. */
+  dun: PaymentCoin[];
+  payer: Holdings;
+  receiver: Holdings;
+  limitChange?: boolean;
+  /** Le payeur donne ses dun d'abord (un joueur ; un marchand paie d'abord en chargées). */
+  dunFirst?: boolean;
+  /** La commission du marchand sur les dun, en pour cent (entier de 0 à 100). */
+  fee?: number;
+}
+
+/** La valeur totale des pièces possédées, en plus petites pièces. */
+export function unitsOwned(coins: PaymentCoin[], holdings: Holdings): number {
+  return coins.reduce((sum, coin) => sum + count(holdings, coin.key) * coin.units, 0);
+}
+
+/** Toutes les pièces possédées, ajoutées à un paiement. */
+function plusAll(given: Map<string, number>, coins: PaymentCoin[], holdings: Holdings) {
+  const all = new Map(given);
+  for (const coin of coins) add(all, coin.key, count(holdings, coin.key));
+  return all;
+}
+
+/** Le paiement qui fait perdre le moins ; à égalité, le premier proposé. */
+function leastLost(options: (() => Payment | undefined)[]): Payment | undefined {
+  let best: Payment | undefined;
+  for (const option of options) {
+    const payment = option();
+    if (payment && (!best || (payment.lost ?? 0) < (best.lost ?? 0))) best = payment;
+    if (best && !best.lost) return best;
+  }
+  return best;
+}
+
+/** Chargées et dun mêlées, de la plus forte à la plus faible, les chargées d'abord à valeur égale. */
+const bothStates = (charged: PaymentCoin[], dun: PaymentCoin[]) =>
+  [...charged, ...dun].sort((a, b) => b.units - a.units);
+
+/**
+ * Les sphères échangées pour `price`, selon leur état ; `undefined` si le payeur ne peut pas payer.
+ * Une même pièce n'est jamais donnée et rendue à la fois : Item Piles, qui applique le paiement pile
+ * par pile, n'en garderait que le dernier mouvement.
+ */
+export function spherePayment(input: SpherePaymentInput): Payment | undefined {
+  const payment = choosePayment(input);
+  for (const [key, returned] of payment?.change ?? []) {
+    const both = Math.min(returned, payment!.given.get(key) ?? 0);
+    if (!both) continue;
+    for (const coins of [payment!.given, payment!.change]) {
+      const left = coins.get(key)! - both;
+      if (left) coins.set(key, left);
+      else coins.delete(key);
+    }
+  }
+  return payment;
+}
+
+function choosePayment(input: SpherePaymentInput): Payment | undefined {
+  const { price, charged, dun, payer, receiver, limitChange, dunFirst = true, fee = 0 } = input;
+  const base = { payer, receiver, limitChange };
+  const dunOwned = payer === 'infinite' ? 0 : unitsOwned(dun, payer);
+  const changes = limitChange ? [charged, bothStates(charged, dun)] : [charged];
+  const pay = (amount: number, coins: PaymentCoin[]) =>
+    changes.map(
+      (changeCoins) => () => realisticPayment({ ...base, price: amount, coins, changeCoins }),
+    );
+  if (!dun.length || !Number.isInteger(price) || price <= 0) {
+    return realisticPayment({ ...base, price, coins: charged });
+  }
+  if (!dunOwned) return leastLost(pay(price, charged));
+
+  if (fee > 0 || !dunFirst) {
+    const chargedOwned = unitsOwned(charged, payer);
+    if (chargedOwned >= price) return leastLost(pay(price, charged));
+    const missing = price - chargedOwned;
+    // Le montant en dun dont la valeur, commission retenue, couvre ce qui manque.
+    const due = fee < 100 ? Math.ceil((missing * 100) / (100 - fee)) : Infinity;
+    if (dunOwned < due) {
+      return dunOwned < missing ? undefined : { given: new Map(), change: new Map(), short: true };
+    }
+    const rest = realisticPayment({ ...base, price: due, coins: dun });
+    if (!rest) return undefined;
+    return {
+      ...rest,
+      given: plusAll(rest.given, charged, payer),
+      ...(due > missing && { fee: due - missing }),
+    };
+  }
+
+  const withAllDun = () => {
+    const rest = leastLost(pay(price - dunOwned, charged));
+    return rest && { ...rest, given: plusAll(rest.given, dun, payer) };
+  };
+  return leastLost([
+    ...(dunOwned >= price ? pay(price, dun) : [withAllDun]),
+    ...pay(price, bothStates(charged, dun)),
+  ]);
+}
+
+export interface ExchangeInput {
+  /** Les dun données, par identifiant. */
+  given: ReadonlyMap<string, number>;
+  charged: PaymentCoin[];
+  dun: PaymentCoin[];
+  /** L'identifiant de la même sphère, chargée. */
+  chargedKey(dunKey: string): string | undefined;
+  /** Les sphères chargées du marchand. */
+  reserve: Holdings;
+  fee?: number;
+}
+
+export interface Exchange {
+  received: Map<string, number>;
+  /** Valeur donnée, rendue et retenue, en plus petites pièces. */
+  units: { given: number; received: number; fee: number };
+}
+
+/**
+ * Des dun contre des chargées de même valeur, moins la commission (arrondie en faveur du marchand).
+ * Sans commission, chaque sphère est rendue en la même si le marchand l'a. `undefined` si son stock ne
+ * fait pas le compte exact : personne ne perd rien sans l'avoir voulu.
+ */
+export function exchangeDun(input: ExchangeInput): Exchange | undefined {
+  const { given, charged, dun, chargedKey, reserve, fee = 0 } = input;
+  const unitsGiven = unitsOwned(dun, given);
+  const due = Math.floor((unitsGiven * (100 - fee)) / 100);
+  if (!(due > 0) || due > MAX_UNITS) return undefined;
+
+  /** `amount` en chargées d'une réserve, au compte exact. */
+  const pick = (amount: number, stock: Holdings) => {
+    if (stock === 'infinite') return makeChange(amount, charged, stock);
+    const change = changeFromReserve(charged, stock, amount);
+    return change.amount(amount) === amount ? change.pick(amount) : undefined;
+  };
+  const sameFirst = () => {
+    const same = new Map<string, number>();
+    const stock = reserve === 'infinite' ? reserve : new Map(reserve);
+    for (const [key, n] of given) {
+      const coin = charged.find((c) => c.key === chargedKey(key));
+      if (!coin) continue;
+      const kept = Math.min(n, count(stock, coin.key));
+      add(same, coin.key, kept);
+      if (stock !== 'infinite') stock.set(coin.key, count(stock, coin.key) - kept);
+    }
+    const rest = pick(due - unitsOwned(charged, same), stock);
+    for (const [key, n] of rest ?? []) add(same, key, n);
+    return rest && same;
+  };
+  // Rendre la même sphère peut bloquer un compte que le stock entier sait faire.
+  const received = (fee ? undefined : sameFirst()) ?? pick(due, reserve);
+  if (!received) return undefined;
+  return { received, units: { given: unitsGiven, received: due, fee: unitsGiven - due } };
 }

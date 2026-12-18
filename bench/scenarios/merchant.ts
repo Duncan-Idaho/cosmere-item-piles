@@ -16,18 +16,18 @@ import type { Scenario } from './index.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
 
-const MERCHANT = '[id^="item-pile-merchant-"]';
-const DIALOG = '[id^="item-pile-buy-item-dialog-"]';
-const PAYMENT = `${DIALOG} .cosmere-item-piles-payment`;
+export const MERCHANT = '[id^="item-pile-merchant-"]';
+export const DIALOG = '[id^="item-pile-buy-item-dialog-"]';
+export const PAYMENT = `${DIALOG} .cosmere-item-piles-payment`;
 
 /** Les prix du scénario, dans la monnaie du monde : un achat rond et un à centimes. */
 const prices = (world: World) =>
   world.currency === 'spheres' ? { price: 150, small: 12.4 } : { price: 3, small: 0.35 };
 
-const nbsp = (text: string) => text.replace(/\u00a0/g, ' ').trim();
+export const nbsp = (text: string) => text.replace(/\u00a0/g, ' ').trim();
 
 /** La fenêtre du module : lignes données et rendues (« n nom (valeur) »). */
-async function announced(page: Page) {
+export async function announced(page: Page) {
   await page.locator(PAYMENT).waitFor();
   const column = async (child: number) => {
     const texts = await page.locator(`${PAYMENT} > :nth-child(${child}) span`).allTextContents();
@@ -41,7 +41,7 @@ async function announced(page: Page) {
 }
 
 /** Le porte-monnaie attendu après le paiement annoncé. */
-function expected(
+export function expected(
   before: Record<string, number>,
   { given, change }: Awaited<ReturnType<typeof announced>>,
 ) {
@@ -104,7 +104,7 @@ async function drawn(page: Page, merchant: string) {
  * Ouvre le marchand et la fenêtre d'achat de son objet, en cliquant dès que le marchand est affiché,
  * donc peut-être avant que son premier tirage des monnaies n'arrive : la fenêtre doit le suivre.
  */
-async function openPurchase(world: World, merchant: string) {
+export async function openPurchase(world: World, merchant: string) {
   const { page } = world.player;
   await openFromDirectory(page, merchant);
   await page.locator(`${MERCHANT} .price-container small`).first().waitFor();
@@ -114,7 +114,7 @@ async function openPurchase(world: World, merchant: string) {
   return page;
 }
 
-const confirm = (page: Page) => page.click(`${DIALOG} footer button:first-child`);
+export const confirm = (page: Page) => page.click(`${DIALOG} footer button:first-child`);
 const listPrice = async (page: Page) =>
   nbsp((await page.locator(`${MERCHANT} .price-container small`).first().textContent()) ?? '');
 const chat = async (page: Page) =>

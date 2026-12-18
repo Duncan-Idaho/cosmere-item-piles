@@ -1,7 +1,7 @@
 // L'instance Foundry du banc (serveur, module copié, sessions du navigateur). Tout vient de
 // l'environnement (`bench/bench.env`, voir `bench/README.md`) : aucun chemin de machine dans le dépôt.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, createWriteStream } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync, createWriteStream, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -38,6 +38,37 @@ export function installModule(data: string): void {
   const target = join(data, 'Data', 'modules', 'cosmere-item-piles');
   rmSync(target, { recursive: true, force: true });
   cpSync(built, target, { recursive: true });
+  installDunModule(data);
+}
+
+/** Le module du banc qui tient lieu de Handbook : il ne fait que déclarer la monnaie `dun`. */
+export const DUN_MODULE = 'cosmere-item-piles-banc-dun';
+
+function installDunModule(data: string): void {
+  const target = join(data, 'Data', 'modules', DUN_MODULE);
+  mkdirSync(target, { recursive: true });
+  const manifest = {
+    id: DUN_MODULE,
+    title: 'Banc auto : monnaie dun',
+    description: 'Module du banc de cosmere-item-piles.',
+    version: '1.0.0',
+    compatibility: { minimum: '13' },
+    esmodules: ['dun.js'],
+  };
+  writeFileSync(join(target, 'module.json'), JSON.stringify(manifest, null, 2));
+  writeFileSync(
+    join(target, 'dun.js'),
+    `Hooks.once('init', () => {
+  const { denominations } = CONFIG.COSMERE.currencies.spheres;
+  cosmereRPG.api.registerCurrency({
+    source: '${DUN_MODULE}',
+    id: 'dun',
+    label: 'Dun',
+    denominations: foundry.utils.deepClone(denominations),
+  });
+});
+`,
+  );
 }
 
 const listening = (port: number) =>

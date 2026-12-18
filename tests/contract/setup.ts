@@ -13,10 +13,12 @@ export async function setup(cache: Map<string, object>) {
   let worlds = 0;
 
   /** Un monde neuf, avec l'intégration du module à la place des données de système d'Item Piles. */
-  function world(currencyId: 'spheres' | 'boxings' = 'spheres') {
-    const created = createWorld(currencyId);
+  function world(currencyId: 'spheres' | 'boxings' = 'spheres', options = {}) {
+    const created = createWorld(currencyId, options);
     Object.assign(SYSTEMS.DATA, created.integration);
-    for (const [uuid, data] of created.coinData) cache.set(uuid, data);
+    for (const [uuid, data] of created.coinData) {
+      if (!created.states.has(uuid)) cache.set(uuid, data);
+    }
     // Item Piles garde en mémoire les monnaies de chaque acteur, par UUID.
     const suffix = `-${worlds++}`;
     const fresh = <T extends { uuid: string }>(actor: T) => {

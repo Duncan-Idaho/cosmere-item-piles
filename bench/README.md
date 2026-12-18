@@ -9,11 +9,13 @@ Foundry est sous licence.
 | Fichier (`scenarios/`) | Scénarios |
 | --- | --- |
 | `merchant.ts` | achat, deux objets, prix à centimes, vente par le joueur, réserve limitée |
+| `dun.ts` | sphères dun : paiement, commission, échange, tas ; sans la monnaie, rien ne change |
 | `amounts.ts` | montants en texte : ajouter, retirer, transférer, table aléatoire (API d'Item Piles) |
 | `piles.ts` | tas : création, partage et ramassage au double-clic sur le jeton |
 | `players.ts` | don d'un objet, échange d'un objet contre des pièces |
 
-Chaque monde (Stormlight, Mistborn) joue tous les scénarios.
+Chaque monde (Stormlight, Mistborn) joue tous les scénarios, sauf ceux des sphères dun : le banc installe et active en
+Stormlight un petit module qui déclare la monnaie `dun`, comme le Handbook, qu'il ne faut donc pas dans l'instance.
 
 ## Préparer l'instance, une fois
 

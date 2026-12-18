@@ -21,17 +21,20 @@ const trade = (total: number, owned: Wallets) => {
 };
 const wallet = (...coins: [string, number][]): Wallets => new Map([[player, new Map(coins)]]);
 
+// La monnaie principale est toujours listée, au besoin en zéro exemplaire : elle n'est pas payée.
+const paid = (entries: unknown) => (entries as CurrencyEntry[]).filter((entry) => entry.quantity);
+
 describe('échange avec un marchand en boxings', () => {
   it('achat de 3 bx avec une pièce de 5 : la donne, reçoit 2 pièces de 1', () => {
     const { done, prices } = trade(0.03, wallet([uuidOf(5), 1]));
     expect(done).toBe(true);
-    expect(byValue(prices.finalPrices)).toEqual([[5, 1]]);
+    expect(byValue(paid(prices.finalPrices))).toEqual([[5, 1]]);
     expect(byValue(prices.buyerChange as CurrencyEntry[])).toEqual([[1, 2]]);
   });
 
   it('paie le compte juste avec les plus petites pièces', () => {
     const { prices } = trade(0.0015, wallet([uuidOf(0.1), 1], [uuidOf(0.05), 3], [uuidOf(100), 1]));
-    expect(byValue(prices.finalPrices).sort()).toEqual([
+    expect(byValue(paid(prices.finalPrices)).sort()).toEqual([
       [0.05, 1],
       [0.1, 1],
     ]);
@@ -40,7 +43,7 @@ describe('échange avec un marchand en boxings', () => {
 
   it('les deux métaux de même valeur se complètent', () => {
     const { prices } = trade(0.002, wallet([uuidOf(0.1, 0), 1], [uuidOf(0.1, 1), 1]));
-    expect((prices.finalPrices as CurrencyEntry[]).map((e) => e.quantity)).toEqual([1, 1]);
+    expect(paid(prices.finalPrices).map((e) => e.quantity)).toEqual([1, 1]);
   });
 
   it('pas assez d’argent : Item Piles garde la main', () => {

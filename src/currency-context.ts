@@ -1,19 +1,28 @@
 // Le lien entre les monnaies (fonctions pures de `currencies.ts`) et Foundry : registre du système,
 // index du compendium, réglage du MJ, objets du monde.
 import { MODULE_ID } from './constants';
-import { shuffleMerchant, type MerchantApi } from './merchants';
+import { refreshMerchantDun, shuffleMerchant, type MerchantApi } from './merchants';
 import {
   AUTO,
+  CHARGED,
+  DUN,
   INDEX_FIELDS,
   ITEMS_PACK,
   availableCurrencies,
   buildCurrencies,
   chooseCurrency,
+  chargedByDun,
   currenciesAreStale,
+  dunCurrency,
+  dunItemData,
   type CurrencyRegistry,
   type IndexEntry,
+  withDun,
   type PriceData,
 } from './currencies';
+
+/** Le chemin qui distingue deux piles de même nom et d'état différent (`ITEM_SIMILARITIES`). */
+const STATE_PATH = 'system.price.currency';
 
 export const CURRENCY_SETTING = 'currency';
 export const LIMITED_CHANGE_SETTING = 'limitedChange';
@@ -54,6 +63,8 @@ interface LooseGame {
       CURRENCIES?: { data?: { uuid?: string }; exchangeRate?: number }[];
       setCurrencies(currencies: object[]): Promise<unknown>;
       setSecondaryCurrencies(currencies: object[]): Promise<unknown>;
+      ITEM_SIMILARITIES?: string[];
+      setItemSimilarities?(paths: string[]): Promise<unknown>;
     };
   };
 }
@@ -106,7 +117,8 @@ export function countWorldMoney(): Record<string, number> {
   const counts: Record<string, number> = {};
   const count = (items: Iterable<LooseItem> | undefined) => {
     for (const item of items ?? []) {
-      const currency = item.system?.price?.currency;
+      const state = item.system?.price?.currency;
+      const currency = state === DUN ? CHARGED : state;
       if (item.system?.isMoney && currency) counts[currency] = (counts[currency] ?? 0) + 1;
     }
   };
@@ -118,8 +130,9 @@ export function countWorldMoney(): Record<string, number> {
 
 export function readCurrencyContext(): CurrencyContext {
   const registry = readRegistry();
-  const index = readIndex();
-  const available = availableCurrencies(registry, index);
+  const charged = readIndex();
+  const index = withDun(charged, registry, localize);
+  const available = availableCurrencies(registry, charged);
   const setting = readSetting(CURRENCY_SETTING);
   return {
     registry,
@@ -134,6 +147,14 @@ export function readCurrencyContext(): CurrencyContext {
   };
 }
 
+/**
+ * Ce qui dit à Item Piles que deux objets sont les mêmes. Avec des sphères dun, leur état en plus :
+ * deux piles de même nom et d'état différent ne doivent jamais fusionner. Sans elles, rien ne change.
+ */
+export function itemSimilarities(registry: CurrencyRegistry): string[] {
+  return ['name', 'type', ...(registry[DUN] ? [STATE_PATH] : [])];
+}
+
 /** Réapplique les monnaies dans Item Piles (MJ seulement : ce sont des réglages du monde). */
 export async function applyCurrencies(): Promise<void> {
   const { user, itempiles } = foundryGame();
@@ -142,9 +163,12 @@ export async function applyCurrencies(): Promise<void> {
   const { registry, index, currencyId } = readCurrencyContext();
   const currencies = buildCurrencies(currencyId, registry, index, localize);
   // Item Piles rend la monnaie avec les données de l'objet, qu'il n'ajoute lui-même qu'au chargement.
+  const states = dunCurrency(currencyId, registry) ? chargedByDun(index) : new Map();
   for (const currency of currencies) {
-    const item = (await fromUuid(currency.data.uuid)) as { toObject(): object } | null;
-    if (item) currency.data.item = item.toObject();
+    const charged = states.get(currency.data.uuid);
+    const item = (await fromUuid(charged ?? currency.data.uuid)) as { toObject(): object } | null;
+    if (!item) continue;
+    currency.data.item = charged ? dunItemData(item.toObject()) : item.toObject();
   }
   const previous = [...(itempiles.API.CURRENCIES ?? [])];
   await itempiles.API.setCurrencies(currencies);
@@ -169,11 +193,18 @@ function worldMerchants(): object[] {
  * dans la nouvelle. Ceux que le MJ a configurés ne changent pas.
  */
 async function redrawMerchants(previous: MerchantApi['CURRENCIES']): Promise<void> {
+  if (!previous.length) return;
+  await eachMerchant((api, merchant) => shuffleMerchant(api, merchant, { reference: previous }));
+}
+
+async function eachMerchant(
+  update: (api: MerchantApi, merchant: object) => Promise<unknown>,
+): Promise<void> {
   const api = foundryGame().itempiles?.API as MerchantApi | undefined;
-  if (!previous.length || !api?.isItemPileMerchant || !api.getActorCurrencies) return;
+  if (!api?.isItemPileMerchant || !api.getActorCurrencies) return;
   for (const merchant of worldMerchants()) {
     try {
-      await shuffleMerchant(api, merchant, { reference: previous });
+      await update(api, merchant);
     } catch (error) {
       console.warn(`${MODULE_ID} | marchand non mis à jour`, error);
     }
@@ -188,7 +219,14 @@ export async function syncCurrencies(): Promise<void> {
   const { registry, index, currencyId } = readCurrencyContext();
   const managed = Object.keys(registry).flatMap((id) => buildCurrencies(id, registry, index));
   const target = buildCurrencies(currencyId, registry, index, localize);
-  if (currenciesAreStale(itempiles.API.CURRENCIES ?? [], target, managed)) await applyCurrencies();
+  const { API } = itempiles;
+  // Une version d'Item Piles réglée avant l'activation du Handbook confondrait les deux états.
+  if (registry[DUN] && API.ITEM_SIMILARITIES && !API.ITEM_SIMILARITIES.includes(STATE_PATH)) {
+    await API.setItemSimilarities?.([...API.ITEM_SIMILARITIES, STATE_PATH]);
+  }
+  if (currenciesAreStale(API.CURRENCIES ?? [], target, managed)) await applyCurrencies();
+  // Les marchands tirés avant l'arrivée ou après le départ des sphères dun.
+  await eachMerchant(refreshMerchantDun);
 }
 
 /** À `setup` : le registre est rempli (le système l'alimente à son `init`, les modules aussi). */
@@ -197,7 +235,9 @@ export function registerCurrencySetting(): void {
   const choices: Record<string, string> = {
     [AUTO]: localize('COSMERE_ITEM_PILES.Settings.Currency.Auto'),
   };
-  for (const [id, currency] of Object.entries(registry)) {
+  // Les dun accompagnent les sphères chargées : ce n'est pas un choix.
+  const currencies = Object.entries(registry).filter(([id]) => id !== DUN);
+  for (const [id, currency] of currencies) {
     const label = localize(currency.label);
     // Le système 3.1.2 déclare des libellés sans traduction : la clé s'afficherait telle quelle.
     choices[id] = label === currency.label ? id.charAt(0).toUpperCase() + id.slice(1) : label;
@@ -208,7 +248,7 @@ export function registerCurrencySetting(): void {
     hint: 'COSMERE_ITEM_PILES.Settings.Currency.Hint',
     scope: 'world',
     // Une seule monnaie possible : rien à choisir.
-    config: Object.keys(registry).length > 1,
+    config: currencies.length > 1,
     type: String,
     choices,
     default: AUTO,

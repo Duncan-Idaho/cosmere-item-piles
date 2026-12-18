@@ -9,6 +9,7 @@
     "systems": [{ "id": "cosmere-rpg", "type": "system", "compatibility": { "minimum": "3.0.0" } }],
     "requires": [{ "id": "item-piles", "type": "module", "compatibility": { "minimum": "3.3.4" } }]
   },
+  "socket": true,
   "esmodules": ["cosmere-item-piles.js"],
   "styles": ["styles/cosmere-item-piles.css"],
   "languages": [

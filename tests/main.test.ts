@@ -17,14 +17,19 @@ const calls = vi.hoisted(() => ({
   displayMerchantItem: vi.fn<(...args: unknown[]) => void>(),
   displayChatMessage: vi.fn(),
   displayTradeDialog: vi.fn<(...args: unknown[]) => void>(),
-  rewriteTradePrices: vi.fn(),
+  rewriteTradePrices: vi.fn<(...args: unknown[]) => unknown>(),
   refreshTradeDialogs: vi.fn(),
+  registerExchangeSocket: vi.fn(),
+  displayMerchantBar: vi.fn(),
+  displayPileItem: vi.fn(),
+  addDunToMerged: vi.fn(),
 }));
 vi.mock('../src/currency-context', () => calls);
 vi.mock('../src/item-piles', () => calls);
 vi.mock('../src/merchants', () => calls);
 vi.mock('../src/price-display', () => calls);
 vi.mock('../src/trade', () => calls);
+vi.mock('../src/exchange', () => calls);
 
 type Callback = (...args: unknown[]) => unknown;
 let hooks: Map<string, { once: boolean; callback: Callback }>;
@@ -72,6 +77,10 @@ describe('hooks du module', () => {
       renderChatMessageHTML: false,
       'item-piles-preCalculateTradeItems': false,
       renderTradeMerchantItemDialog: false,
+      renderMerchantApp: false,
+      'item-piles-renderPileItem': false,
+      preUpdateChatMessage: false,
+      'socketlib.ready': true,
       updateActor: false,
       updateToken: false,
     });
@@ -158,6 +167,54 @@ describe('hooks du module', () => {
     );
   });
 
+  it('annule l’échange que la commission rend trop cher, et lui seul', () => {
+    const trade = () => fire('item-piles-preCalculateTradeItems', {}, {}, {});
+    calls.rewriteTradePrices.mockReturnValueOnce('short');
+    expect(trade()).toBe(false);
+    for (const result of [true, false]) {
+      calls.rewriteTradePrices.mockReturnValueOnce(result);
+      expect(trade()).not.toBe(false);
+    }
+  });
+
+  it('un achat ajouté à une carte de chat : la part en dun du dernier échange suit', () => {
+    const before = [{ totalCurrencyCost: 1 }];
+    const after = [{ totalCurrencyCost: 2 }];
+    const flags = (data: object) => ({ flags: { 'item-piles': { data } } });
+    const update = (source: string) =>
+      fire(
+        'preUpdateChatMessage',
+        { _source: flags({ source, target: 'b', priceInformation: before }) },
+        flags({ priceInformation: after }),
+      );
+    fire('item-piles-tradeItems', { uuid: 'a' }, 'b', { cosmereDun: 5 });
+    update('autre');
+    expect(calls.addDunToMerged).not.toHaveBeenCalled();
+    update('a');
+    expect(calls.addDunToMerged).toHaveBeenCalledWith(before, after, 5);
+    fire('preUpdateChatMessage', {}, { content: 'x' });
+    expect(calls.addDunToMerged).toHaveBeenCalledTimes(1);
+  });
+
+  it('la barre d’un marchand : à son rendu, puis quand un acteur change', () => {
+    vi.useFakeTimers();
+    const app = { id: 'item-pile-merchant-m1' };
+    fire('renderMerchantApp', app);
+    vi.advanceTimersByTime(0);
+    expect(calls.displayMerchantBar).toHaveBeenCalledWith(
+      app,
+      api,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    vi.runAllTimers();
+    calls.displayMerchantBar.mockClear();
+    vi.stubGlobal('ui', { windows: { 1: app, 2: { id: 'autre' } } });
+    fire('updateActor', {}, {});
+    vi.runAllTimers();
+    expect(calls.displayMerchantBar).toHaveBeenCalledTimes(1);
+  });
+
   it('une erreur du calcul laisse le paiement à Item Piles, sans annuler l’échange', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     calls.rewriteTradePrices.mockImplementationOnce(() => {
@@ -205,6 +262,8 @@ describe('hooks du module', () => {
     fire('item-piles-tradeItems', 'Actor.a', 'Actor.b');
     fire('item-piles-renderMerchantItem', document.createElement('div'), {});
     fire('item-piles-preCalculateTradeItems', {}, {}, {});
+    fire('renderMerchantApp', { id: 'x' });
+    fire('item-piles-renderPileItem', document.createElement('div'), {});
     fire('renderTradeMerchantItemDialog', { id: 'x', options: { svelte: { props: {} } } });
     vi.runAllTimers();
     for (const name of [
@@ -213,6 +272,8 @@ describe('hooks du module', () => {
       'displayMerchantItem',
       'rewriteTradePrices',
       'displayTradeDialog',
+      'displayMerchantBar',
+      'displayPileItem',
     ] as const) {
       expect(calls[name], name).not.toHaveBeenCalled();
     }

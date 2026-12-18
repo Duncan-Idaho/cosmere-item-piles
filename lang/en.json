@@ -16,7 +16,35 @@
       "chip": "cp"
     },
     "Trade": {
-      "Loss": "Warning: the merchant cannot give you all your change. You will lose {amount}."
+      "Loss": "Warning: the merchant cannot give you all your change. You will lose {amount}.",
+      "Fee": "This merchant takes a fee on dun spheres: paying with yours costs you {amount} more.",
+      "Short": "With this merchant's fee on dun spheres, you do not have enough to pay."
+    },
+    "DunName": "{name} (dun)",
+    "Chat": {
+      "Dun": "paid with {amount} of dun spheres"
+    },
+    "Fee": {
+      "Label": "Dun fee:",
+      "Title": "Fee on dun spheres",
+      "Field": "Fee (%)",
+      "Save": "Save",
+      "Hint": "What this merchant keeps when taking dun spheres, in an exchange or as payment. At 0, they are worth the same as infused ones and players spend them first. Above 0, players pay with infused spheres first."
+    },
+    "Exchange": {
+      "Button": "Exchange dun spheres",
+      "Title": "Exchange dun spheres",
+      "Confirm": "Exchange",
+      "Hint": "Dun spheres for infused ones of the same value, as far as the merchant has them.",
+      "Given": "Dun spheres given:",
+      "Received": "Infused spheres received:",
+      "FeeAmount": "Merchant's fee: {amount}",
+      "None": "You have no dun spheres.",
+      "Impossible": "The merchant cannot make up this exact amount in infused spheres. Change the quantities.",
+      "Changed": "This exchange is no longer possible: something changed in the meantime. Nothing was exchanged.",
+      "Refused": "You cannot exchange spheres for this character.",
+      "Failed": "The exchange failed. A GM must be connected.",
+      "Chat": "{name} exchanges spheres with {merchant}"
     }
   }
 }

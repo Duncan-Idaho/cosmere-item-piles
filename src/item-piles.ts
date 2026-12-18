@@ -8,6 +8,7 @@ import {
   smallestCoinValue,
 } from './currencies';
 import {
+  itemSimilarities,
   loadIndex,
   readCurrencyContext,
   syncCurrencies,
@@ -82,7 +83,7 @@ export function buildIntegration(
     ITEM_PRICE_ATTRIBUTE: 'system.price.value',
     // Liste d'exclusion : un objet dont le type y figure n'entre pas dans les tas.
     ITEM_FILTERS: [{ path: 'type', filters: excludedTypes(dataModels).join(',') }],
-    ITEM_SIMILARITIES: ['name', 'type'],
+    ITEM_SIMILARITIES: itemSimilarities(registry),
     UNSTACKABLE_ITEM_TYPES: ['weapon', 'armor'],
     // Prix en monnaie principale d'Item Piles, calculé depuis `price.value` et ses dénominations.
     ITEM_COST_TRANSFORMER: makeCostTransformer(
