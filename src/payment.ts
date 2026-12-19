@@ -45,7 +45,7 @@ export interface Payment {
 }
 
 /** Au-delà, le calcul serait trop lourd : on laisse Item Piles faire. */
-const MAX_UNITS = 200_000;
+export const MAX_UNITS = 200_000;
 
 const count = (holdings: Holdings, key: string) =>
   holdings === 'infinite' ? Infinity : (holdings.get(key) ?? 0);
@@ -86,7 +86,7 @@ const total = (map: Map<string, number>) => [...map.values()].reduce((sum, n) =>
  * (sac à dos borné, découpé en puissances de deux). Renvoie le nombre de pièces par montant et de quoi
  * retrouver combien de pièces de chaque valeur.
  */
-function fewestCoins(stock: Map<number, number>, limit: number, preferLarger = false) {
+export function fewestCoins(stock: Map<number, number>, limit: number, preferLarger = false) {
   const items: { units: number; coins: number }[] = [];
   // `stock` va des plus grosses aux plus petites. À nombre égal, la dernière pièce traitée
   // l'emporte : en les prenant à l'envers, on préfère les plus grosses.
@@ -127,7 +127,7 @@ function fewestCoins(stock: Map<number, number>, limit: number, preferLarger = f
 }
 
 /** Le nombre de pièces possédées par valeur, de la plus forte à la plus faible. */
-function stockOf(coins: PaymentCoin[], holdings: Holdings) {
+export function stockOf(coins: PaymentCoin[], holdings: Holdings) {
   const stock = new Map<number, number>();
   for (const units of valuesOf(coins)) {
     const n = coins
@@ -139,7 +139,7 @@ function stockOf(coins: PaymentCoin[], holdings: Holdings) {
 }
 
 /** Les pièces données, par valeur, réparties entre les couleurs du payeur dans l'ordre de la liste. */
-function pickCoins(byValue: Map<number, number>, coins: PaymentCoin[], payer: Holdings) {
+export function pickCoins(byValue: Map<number, number>, coins: PaymentCoin[], payer: Holdings) {
   const given = new Map<string, number>();
   for (const [units, wanted] of byValue) {
     let left = wanted;
@@ -325,59 +325,4 @@ function choosePayment(input: SpherePaymentInput): Payment | undefined {
     ...(dunOwned >= price ? pay(price, dun) : [withAllDun]),
     ...pay(price, bothStates(charged, dun)),
   ]);
-}
-
-export interface ExchangeInput {
-  /** Les dun données, par identifiant. */
-  given: ReadonlyMap<string, number>;
-  charged: PaymentCoin[];
-  dun: PaymentCoin[];
-  /** L'identifiant de la même sphère, chargée. */
-  chargedKey(dunKey: string): string | undefined;
-  /** Les sphères chargées du marchand. */
-  reserve: Holdings;
-  fee?: number;
-}
-
-export interface Exchange {
-  received: Map<string, number>;
-  /** Valeur donnée, rendue et retenue, en plus petites pièces. */
-  units: { given: number; received: number; fee: number };
-}
-
-/**
- * Des dun contre des chargées de même valeur, moins la commission (arrondie en faveur du marchand).
- * Sans commission, chaque sphère est rendue en la même si le marchand l'a. `undefined` si son stock ne
- * fait pas le compte exact : personne ne perd rien sans l'avoir voulu.
- */
-export function exchangeDun(input: ExchangeInput): Exchange | undefined {
-  const { given, charged, dun, chargedKey, reserve, fee = 0 } = input;
-  const unitsGiven = unitsOwned(dun, given);
-  const due = Math.floor((unitsGiven * (100 - fee)) / 100);
-  if (!(due > 0) || due > MAX_UNITS) return undefined;
-
-  /** `amount` en chargées d'une réserve, au compte exact. */
-  const pick = (amount: number, stock: Holdings) => {
-    if (stock === 'infinite') return makeChange(amount, charged, stock);
-    const change = changeFromReserve(charged, stock, amount);
-    return change.amount(amount) === amount ? change.pick(amount) : undefined;
-  };
-  const sameFirst = () => {
-    const same = new Map<string, number>();
-    const stock = reserve === 'infinite' ? reserve : new Map(reserve);
-    for (const [key, n] of given) {
-      const coin = charged.find((c) => c.key === chargedKey(key));
-      if (!coin) continue;
-      const kept = Math.min(n, count(stock, coin.key));
-      add(same, coin.key, kept);
-      if (stock !== 'infinite') stock.set(coin.key, count(stock, coin.key) - kept);
-    }
-    const rest = pick(due - unitsOwned(charged, same), stock);
-    for (const [key, n] of rest ?? []) add(same, key, n);
-    return rest && same;
-  };
-  // Rendre la même sphère peut bloquer un compte que le stock entier sait faire.
-  const received = (fee ? undefined : sameFirst()) ?? pick(due, reserve);
-  if (!received) return undefined;
-  return { received, units: { given: unitsGiven, received: due, fee: unitsGiven - due } };
 }

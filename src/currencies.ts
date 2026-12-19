@@ -192,6 +192,29 @@ export function chooseCurrency(
   );
 }
 
+/**
+ * Le facteur de la gemme de chaque sphère chargée (1 : la gemme de base), par UUID. Le prix est
+ * toujours écrit en marks et le nom est traduit : seule l'image dit la gemme et la taille
+ * (`sphere_<gemme>_<taille>`). Elle n'est crue que si le registre connaît les deux dénominations et
+ * qu'elles font bien la valeur de l'objet.
+ */
+export function gemRates(
+  registry: CurrencyRegistry,
+  index: Iterable<IndexEntry>,
+): Map<string, number> {
+  const { primary = [], secondary = [] } = registry[CHARGED]?.denominations ?? {};
+  const rates = new Map<string, number>();
+  for (const entry of moneyItems(index, CHARGED)) {
+    const [, gem, size] = /(?:^|\/)sphere_([^_/]+)_([^_/.]+)\.\w+$/i.exec(entry.img ?? '') ?? [];
+    const gemRate = secondary.find(({ id }) => id === gem)?.conversionRate;
+    const sizeRate = primary.find(({ id }) => id === size)?.conversionRate;
+    if (!gemRate || !sizeRate) continue;
+    if (clean(gemRate * sizeRate) !== baseValue(entry.system?.price, registry)) continue;
+    rates.set(uuidOfEntry(entry), gemRate);
+  }
+  return rates;
+}
+
 /** Les objets de monnaie d'une monnaie, avec leur valeur dans la dénomination de base, du plus fort au plus faible. */
 function valuedMoneyItems(
   currencyId: string,
