@@ -37,6 +37,27 @@
   flex: 0 0 5rem;
 }
 
+/* Un objectif ou la case des dun : la commande, son texte, puis le nombre de sphères à droite. */
+.cosmere-item-piles-exchange-row input:is([type='radio'], [type='checkbox']) {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.cosmere-item-piles-exchange-row input:is([type='radio'], [type='checkbox']) + span {
+  flex: 1;
+}
+
+.cosmere-item-piles-exchange-row.disabled {
+  opacity: 0.5;
+}
+
+.cosmere-item-piles-exchange-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
 .cosmere-item-piles-exchange-content .item-piles-img,
 .cosmere-item-piles-exchange-card .item-piles-img {
   width: 24px;

@@ -29,6 +29,8 @@ Lire le code d'une dépendance à son tag (clone en lecture seule hors du dépô
   leur donne un UUID fictif et écrit les données de l'objet dans la monnaie d'Item Piles ; `system.price.currency` dans
   `ITEM_SIMILARITIES` empêche les deux états de fusionner. Commission d'un marchand : drapeau
   `flags.cosmere-item-piles.dunFee` de son acteur (pour cent).
+- Gemme et taille d'une sphère : le prix est toujours en marks et le nom est traduit. Elles se lisent dans l'image
+  (`sphere_<gemme>_<taille>`), vérifiées par les taux du registre (`gemRates`).
 - Feuilles d'acteur du système 3.x : **AppV2** (`ActorSheetV2`, `src/system/applications/actor/base.ts`), déjà en
   Foundry 13 : `render(options)`, pas `render(force, options)` ni `_state`.
 - Item Piles : n'utiliser que son API publique (`game.itempiles.API.addSystemIntegration`, hook `item-piles-ready`,

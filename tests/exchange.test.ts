@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// L'échange de sphères dun : calcul chez le MJ, fenêtre, carte de chat, barre du marchand ; et ce que la
+// Le changeur de sphères : calcul chez le MJ, fenêtre, carte de chat, barre du marchand ; et ce que la
 // fenêtre d'achat et la carte d'achat disent des dun.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fr from '../lang/fr.json';
+import type { Goal } from '../src/change';
 import {
   canExchange,
   displayMerchantBar,
@@ -84,9 +85,15 @@ function table({ stock = {} as Purse, purse = {} as Purse, infinite = false, fee
   return { api, merchant, player, flags };
 }
 
-const request = (given: Purse, received: Purse): ExchangeRequest => ({
+const request = (
+  given: Purse,
+  received: Purse,
+  { goal = 'recharge' as Goal, withDun = true } = {},
+): ExchangeRequest => ({
   merchant: 'marchand',
   buyer: 'joueur',
+  goal,
+  withDun,
   given: Object.entries(given),
   received: Object.entries(received),
 });
@@ -96,7 +103,7 @@ describe('échange fait par le MJ', () => {
   const same = uuidOf(10);
 
   it('déplace les sphères des deux côtés, en complétant ou en créant les piles', async () => {
-    const { api, merchant, player } = table({ stock: { [same]: 5 }, purse: { [dun]: 3 } });
+    const { api, merchant, player } = table({ stock: { [same]: 5 }, purse: { [dun]: 2 } });
     const announce = vi.fn(async () => {});
     const result = await performExchange(
       api,
@@ -109,7 +116,7 @@ describe('échange fait par le MJ', () => {
     );
     expect(result).toBeUndefined();
     expect(merchant.items.get(same)).toBe(3);
-    expect(player.items.get(dun)).toBe(1);
+    expect(player.items.get(dun)).toBe(0);
     const created = (actor: typeof player) => actor.createEmbeddedDocuments.mock.calls[0]![1];
     expect(created(player)).toEqual([
       expect.objectContaining({
@@ -166,6 +173,43 @@ describe('échange fait par le MJ', () => {
     }
   });
 
+  it('change de gemme, et refuse si le stock, la bourse ou la commission ont changé', async () => {
+    // 100 mk : un broam de saphir ; 4 mk : le broam de diamant.
+    const [big, dunBig, diamond] = [uuidOf(100), uuidOf(100, 'dun'), uuidOf(4)];
+    const asked = request({ [big]: 1 }, { [diamond]: 25 }, { goal: 'gems' });
+    const ask = (options: Parameters<typeof table>[0], demand = asked) => {
+      const { api, merchant, player } = table(options);
+      const done = performExchange(api, context, merchant, player, demand, {}, async () => {});
+      return done.then((result) => ({ result, merchant, player }));
+    };
+    const { result, merchant, player } = await ask({
+      stock: { [diamond]: 30 },
+      purse: { [big]: 1, [diamond]: 1 },
+    });
+    expect(result).toBeUndefined();
+    expect(player.items).toEqual(new Map(Object.entries({ [big]: 0, [diamond]: 26 })));
+    expect(merchant.items.get(diamond)).toBe(5);
+    expect(merchant.createEmbeddedDocuments).toHaveBeenCalledOnce();
+
+    const free = request({ [dunBig]: 1 }, { [diamond]: 25 }, { goal: 'gems' });
+    for (const [options, demand] of [
+      [{ stock: { [diamond]: 24 }, purse: { [big]: 1 } }, asked],
+      [{ stock: { [diamond]: 30 }, purse: {} }, asked],
+      [{ stock: { [diamond]: 30 }, purse: { [dunBig]: 1 }, fee: 4 }, free],
+      [
+        { stock: { [diamond]: 30 }, purse: { [big]: 1 } },
+        { ...asked, goal: 'autre' as Goal },
+      ],
+    ] as const) {
+      const refused = await ask(options, demand);
+      expect(refused.result).toBe('COSMERE_ITEM_PILES.Exchange.Changed');
+      for (const actor of [refused.merchant, refused.player]) {
+        expect(actor.updateEmbeddedDocuments).not.toHaveBeenCalled();
+        expect(actor.createEmbeddedDocuments).not.toHaveBeenCalled();
+      }
+    }
+  });
+
   it('refuse un utilisateur qui ne possède pas le personnage, et un marchand fermé', async () => {
     const { api, merchant, player, flags } = table({ purse: { [dun]: 1 }, infinite: true });
     const asked = request({ [dun]: 1 }, { [same]: 1 });
@@ -177,59 +221,139 @@ describe('échange fait par le MJ', () => {
   });
 });
 
-describe('fenêtre d’échange', () => {
-  function open(options: Parameters<typeof table>[0]) {
+describe('fenêtre de change', () => {
+  function open(options: Parameters<typeof table>[0], shopContext = context) {
     const { api, merchant, player } = table(options);
+    const all = api.getActorCurrencies;
+    const known = new Set(shopContext.index.map(({ uuid, _id }) => uuid ?? _id));
+    api.getActorCurrencies = (...args) =>
+      all(...args).filter(({ data }) => {
+        const uuid = data!.uuid!;
+        return known.has(uuid) || known.has(uuid.slice(uuid.lastIndexOf('.') + 1));
+      });
     const root = document.createElement('div');
     const confirm = document.createElement('button');
-    const proposal = fillExchange(root, confirm, api, read, merchant, player, localize);
-    const type = (value: string, i = 0) => {
-      const input = root.querySelectorAll('input')[i]!;
-      input.value = value;
-      input.dispatchEvent(new Event('input'));
+    const proposal = fillExchange(
+      root,
+      confirm,
+      api,
+      () => shopContext,
+      merchant,
+      player,
+      localize,
+    );
+    const input = (value: string) =>
+      root.querySelector<HTMLInputElement>(`input[value="${value}"], input[name="${value}"]`);
+    const click = (value: string) => {
+      const target = input(value)!;
+      target.checked = target.type === 'radio' || !target.checked;
+      target.dispatchEvent(new Event('change'));
     };
-    return { root, confirm, proposal, type };
+    return { root, confirm, proposal, input, click, shown: () => text(root) };
   }
 
-  it('propose toutes les dun, et dit ce qui revient', () => {
-    const { root, confirm, proposal } = open({
+  it('avec des dun, s’ouvre sur leur recharge, et dit ce qui revient', () => {
+    const { root, confirm, proposal, input, shown } = open({
       infinite: true,
       purse: { [uuidOf(10, 'dun')]: 2, [uuidOf(10)]: 1 },
     });
-    expect(root.querySelectorAll('input')).toHaveLength(1);
+    expect(shown()).toContain('Vos sphères : 3 (30 mk), dont 2 dun');
     expect(proposal()).toEqual({
+      goal: 'recharge',
+      withDun: true,
       given: [[uuidOf(10, 'dun'), 2]],
       received: [[uuidOf(10), 2]],
     });
     expect(confirm.disabled).toBe(false);
-    expect(text(root)).toContain('(dun) (20 mk)');
-    expect(root.querySelector('img')!.classList).toContain('cosmere-item-piles-dun');
-    expect(text(root.querySelector('.cosmere-item-piles-exchange-result')!)).not.toContain('dun');
+    expect(input('dun')).toBeNull();
+    const columns = root.querySelector('.cosmere-item-piles-exchange-columns')!.children;
+    expect(text(columns[0]!)).toContain('dun');
+    expect(columns[0]!.querySelector('img')!.classList).toContain('cosmere-item-piles-dun');
+    expect(text(columns[1]!)).not.toContain('dun');
   });
 
-  it('annonce la commission', () => {
-    const { root } = open({ infinite: true, fee: 10, purse: { [uuidOf(50, 'dun')]: 2 } });
-    expect(text(root)).toContain('Commission du marchand : 10 mk (10 %)');
+  it('sans dun, s’ouvre sur le plus de diamants ; chaque choix dit combien de sphères il laisse', () => {
+    const { root, proposal, input, click } = open({
+      infinite: true,
+      purse: { [uuidOf(100)]: 2 },
+    });
+    expect(input('recharge')!.disabled).toBe(true);
+    expect(input('gems')!.checked).toBe(true);
+    expect(proposal()!.received).toEqual([[uuidOf(4), 50]]);
+    const rows = [...root.querySelectorAll('label')].map((row) => text(row));
+    expect(rows).toEqual([
+      'Recharger seulement',
+      'Le plus de diamants50 sphères',
+      'Le moins de sphères1 sphère',
+    ]);
+    click('compact');
+    expect(proposal()).toMatchObject({ goal: 'compact', received: [[uuidOf(200), 1]] });
   });
 
-  it('au-delà du stock : rien de proposé, puis une alerte', () => {
-    const { root, confirm, proposal, type } = open({
+  it('un choix qui ne changerait rien est indisponible, et sans choix rien ne se confirme', () => {
+    const { confirm, proposal, input, shown } = open({
+      infinite: true,
+      purse: { [uuidOf(4)]: 1 },
+    });
+    for (const goal of ['recharge', 'gems', 'compact']) expect(input(goal)!.disabled).toBe(true);
+    expect(shown()).toContain('Rien à échanger');
+    expect(proposal()).toBeUndefined();
+    expect(confirm.disabled).toBe(true);
+  });
+
+  it('sans monnaie dun dans le monde, le change marche, sans recharge', () => {
+    const { registry, ...rest } = context;
+    const known = Object.fromEntries(Object.entries(registry).filter(([id]) => id !== 'dun'));
+    const index = rest.index.filter((entry) => entry.system?.price?.currency !== 'dun');
+    const { proposal, input } = open(
+      { infinite: true, purse: { [uuidOf(100)]: 1 } },
+      { ...rest, index, registry: known },
+    );
+    expect(input('recharge')).toBeNull();
+    expect(proposal()!.received).toEqual([[uuidOf(4), 25]]);
+  });
+
+  it('stock court : le plus grand échange possible, et le dit', () => {
+    const { root, confirm, proposal } = open({
       stock: { [uuidOf(10)]: 1 },
       purse: { [uuidOf(10, 'dun')]: 3 },
     });
-    expect(root.querySelector('input')!.value).toBe('0');
-    expect(confirm.disabled).toBe(true);
-    type('2');
-    expect(root.querySelector('[role="alert"]')).not.toBeNull();
-    expect(proposal()).toBeUndefined();
-    type('1');
-    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('plus grand échange');
+    expect(proposal()).toMatchObject({
+      given: [[uuidOf(10, 'dun'), 1]],
+      received: [[uuidOf(10), 1]],
+    });
     expect(confirm.disabled).toBe(false);
   });
 
-  it('sans dun, le dit', () => {
-    const { root, confirm } = open({ infinite: true, purse: { [uuidOf(10)]: 3 } });
-    expect(root.textContent).toBe("Vous n'avez pas de sphères dun.");
+  it('commission : annoncée dans chaque choix, et refusable', () => {
+    const { proposal, input, click, shown } = open({
+      infinite: true,
+      fee: 10,
+      purse: { [uuidOf(100, 'dun')]: 1, [uuidOf(100)]: 1 },
+    });
+    expect(input('dun')!.checked).toBe(true);
+    for (const goal of ['recharge', 'gems', 'compact']) {
+      click(goal);
+      expect(shown()).toContain('Recharger mes dun (commission : 10 mk)');
+      expect(shown()).toContain('Commission du marchand sur les dun : 10 mk (10 %)');
+    }
+    click('gems');
+    click('dun');
+    expect(proposal()).toEqual({
+      goal: 'gems',
+      withDun: false,
+      given: [[uuidOf(100), 1]],
+      received: [[uuidOf(4), 25]],
+    });
+    expect(shown()).not.toContain('Commission du marchand');
+    expect(shown()).toContain('commission : 10 mk');
+    expect(input('recharge')!.disabled).toBe(true);
+  });
+
+  it('sans sphère, le dit', () => {
+    const { root, confirm } = open({ infinite: true });
+    expect(root.textContent).toBe("Vous n'avez pas de sphères à changer.");
     expect(confirm.disabled).toBe(true);
   });
 
@@ -238,20 +362,13 @@ describe('fenêtre d’échange', () => {
     player.name = '<b>$&</b>';
     const given = new Map([[uuidOf(50, 'dun'), 1]]);
     const received = new Map([[uuidOf(20), 2]]);
-    const exchange = { received, units: { given: 250, received: 200, fee: 50 } };
-    document.body.innerHTML = exchangeCard(
-      api,
-      context,
-      merchant,
-      player,
-      exchange,
-      given,
-      localize,
-    );
+    const units = { given: 250, received: 200, fee: 50 };
+    const exchange = { given, received, units, complete: true };
+    document.body.innerHTML = exchangeCard(api, context, merchant, player, exchange, localize);
     expect(document.querySelector('b')).toBeNull();
     expect(text(document.body)).toContain('<b>$&</b> échange des sphères avec marchand');
     expect(text(document.body)).toContain('(dun) (50 mk)');
-    expect(text(document.body)).toContain('Commission du marchand : 10 mk');
+    expect(text(document.body)).toContain('Commission du marchand sur les dun : 10 mk');
   });
 });
 
@@ -272,8 +389,8 @@ describe('barre du marchand', () => {
   };
 
   it('l’échange pour le joueur, la commission aussi pour le MJ, une seule fois', () => {
-    expect(show(false)).toEqual(['Échanger des sphères dun']);
-    expect(show(true)).toEqual(['Échanger des sphères dun', 'Commission dun : 5 %']);
+    expect(show(false)).toEqual(['Changer des sphères']);
+    expect(show(true)).toEqual(['Changer des sphères', 'Commission dun : 5 %']);
   });
 
   it('le bouton dit ce que valent les dun du personnage', () => {
@@ -281,19 +398,20 @@ describe('barre du marchand', () => {
     vi.stubGlobal('game', { user: { id: 'u' } });
     document.body.innerHTML = '<div id="m"><div class="merchant-top-bar"></div></div>';
     displayMerchantBar({ id: 'm', merchant, recipient: player }, api, read, localize);
-    expect(text(document.body).trim()).toBe('Échanger des sphères dun (30 mk)');
+    expect(text(document.body).trim()).toBe('Changer des sphères (dun : 30 mk)');
   });
 
   it('pas d’échange chez un marchand fermé', () => {
     expect(show(false, { openTimes: { status: 'closed' } })).toEqual([]);
   });
 
-  it('rien sans monnaie dun', () => {
+  it('sans monnaie dun : le change, sans commission ; rien en Mistborn', () => {
     const { registry, ...rest } = context;
     const known = Object.fromEntries(Object.entries(registry).filter(([id]) => id !== 'dun'));
-    expect(show(true, {}, { ...rest, registry: known })).toEqual([]);
+    expect(show(true, {}, { ...rest, registry: known })).toEqual(['Changer des sphères']);
     const { api, merchant } = table();
-    expect(canExchange(api, { ...rest, registry: known }, merchant)).toBe(false);
+    expect(canExchange(api, { ...context, currencyId: 'boxings' }, merchant)).toBe(false);
+    expect(show(true, {}, { ...context, currencyId: 'boxings' })).toEqual([]);
   });
 
   it('les boutons appellent leur action', () => {

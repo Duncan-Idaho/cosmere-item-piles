@@ -1,7 +1,9 @@
 // Les sphères dun, chez le marchand et ailleurs : payées d'abord, ou après les chargées s'il prend une
-// commission ; échangées à la souris ; jamais fondues dans la pile de chargées de même nom.
+// commission ; changées à la souris, et les chargées aussi (diamants, place) ; jamais fondues dans la pile de chargées de même nom.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import type { Page } from 'playwright-core';
+import { output } from '../foundry.ts';
 import {
   coinAtLeast,
   create,
@@ -30,6 +32,23 @@ import {
 
 const EXCHANGE = '.cosmere-item-piles-exchange';
 const hasDun = (world: World) => world.dun.length > 0;
+
+const hasSpheres = (world: World) => world.currency === 'spheres';
+
+/** La sphère chargée d'une gemme et d'une taille, reconnue à son image. */
+async function sphere(world: World, gem: string, size: string) {
+  const uuid = await world.gm.page.evaluate(
+    (file) =>
+      (window as any).game.itempiles.API.CURRENCIES.find((c: any) => c.img.includes(file)).data
+        .uuid as string,
+    `sphere_${gem}_${size}.`,
+  );
+  return world.coins.find((coin) => coin.uuid === uuid)!;
+}
+
+/** Une capture de la fenêtre de change, pour la regarder. */
+const shoot = (page: Page, name: string) =>
+  page.locator(EXCHANGE).screenshot({ path: join(output, `${name}.png`) });
 
 /** La sphère d'une valeur et la même, dun. */
 const pair = (world: World, value: number) => {
@@ -72,12 +91,11 @@ async function shop(
 const chat = async (page: Page) =>
   nbsp((await page.locator('.chat-message').last().textContent()) ?? '').replace(/\s+/g, ' ');
 
-/** Ouvre la fenêtre d'échange du joueur. */
-async function openExchange(world: World, merchant: string) {
-  const { page } = world.player;
+/** Ouvre la fenêtre de change, celle du joueur sauf mention contraire. */
+async function openExchange(world: World, merchant: string, page = world.player.page) {
   await openFromDirectory(page, merchant);
   await page.click(`${MERCHANT} .cosmere-item-piles-exchange-button`);
-  await page.locator(`${EXCHANGE} input[type="number"]`).first().waitFor();
+  await page.locator(`${EXCHANGE} input[value="gems"]`).waitFor();
   return page;
 }
 
@@ -200,14 +218,11 @@ export const dunScenarios: Scenario[] = [
       });
       const page = await openExchange(world, merchant);
       const bar = page.locator(`${MERCHANT} .cosmere-item-piles-exchange-button`);
-      assert.match(nbsp((await bar.textContent()) ?? ''), /\(150 mk\)/);
-      const input = page.locator(`${EXCHANGE} input[type="number"]`);
-      const button = page.locator(`${EXCHANGE} [data-action="exchange"]`);
-      assert.equal(await input.inputValue(), '0', 'trois dépassent le stock');
-      await input.fill('3');
+      assert.match(nbsp((await bar.textContent()) ?? ''), /\(dun\s?: 150 mk\)/);
+      // Trois dun, deux possibles : la fenêtre le dit et n'en prend que deux.
+      assert.equal(await page.locator(`${EXCHANGE} input[value="recharge"]`).isChecked(), true);
       await page.locator(`${EXCHANGE} [role="alert"]`).waitFor();
-      assert.equal(await button.isDisabled(), true);
-      await input.fill('2');
+      const button = page.locator(`${EXCHANGE} [data-action="exchange"]`);
       await button.click();
       await eventually(async () => {
         assert.deepEqual((await wallet(world, buyer)).counts, { [charged.name]: 3, [dun.name]: 1 });
@@ -218,6 +233,137 @@ export const dunScenarios: Scenario[] = [
         assert.ok(card.includes(`2 ${dun.name} (100 mk)`), card);
         assert.ok(card.includes(`2 ${charged.name} (100 mk)`), card);
       });
+    },
+  },
+  ...(['joueur', 'MJ'] as const).map((who): Scenario => ({
+    name: `change : le plus de diamants, puis le moins de sphères, en ${who}`,
+    when: hasSpheres,
+    async run(world) {
+      const big = await sphere(world, 'sapphire', 'broam');
+      const broam = await sphere(world, 'diamond', 'broam');
+      const { merchant, buyer } = await shop(world, {
+        infinite: false,
+        stock: [{ uuid: broam.uuid, quantity: 25 }],
+        purse: [{ uuid: big.uuid, quantity: 1 }],
+      });
+      const session = who === 'MJ' ? world.gm : world.player;
+      const play = (id: string | null) =>
+        session.page.evaluate((id) => (window as any).game.user.update({ character: id }), id);
+      if (who === 'MJ') await play(buyer);
+      const page = await openExchange(world, merchant, session.page);
+      assert.equal(await page.locator(`${EXCHANGE} input[value="recharge"]`).isDisabled(), true);
+      assert.equal(await page.locator(`${EXCHANGE} input[value="compact"]`).isDisabled(), true);
+      assert.equal(await page.locator(`${EXCHANGE} input[value="gems"]`).isChecked(), true);
+      await shoot(page, `change-${who}`);
+      await page.click(`${EXCHANGE} [data-action="exchange"]`);
+      await eventually(async () => {
+        assert.deepEqual((await wallet(world, buyer)).counts, { [broam.name]: 25 });
+        assert.deepEqual((await wallet(world, merchant)).counts, { [big.name]: 1 });
+      });
+      await page.locator(EXCHANGE).waitFor({ state: 'detached' });
+
+      await page.click(`${MERCHANT} .cosmere-item-piles-exchange-button`);
+      await page.locator(`${EXCHANGE} input[value="compact"]`).check();
+      await page.click(`${EXCHANGE} [data-action="exchange"]`);
+      await eventually(async () => {
+        assert.deepEqual((await wallet(world, buyer)).counts, { [big.name]: 1 });
+        assert.deepEqual((await wallet(world, merchant)).counts, { [broam.name]: 25 });
+      });
+      if (who === 'MJ') await play(null);
+    },
+  })),
+  {
+    name: 'change : l’exemple du jalon, les trois choix et la commission refusée',
+    when: hasDun,
+    async run(world) {
+      const big = await sphere(world, 'sapphire', 'broam');
+      const garnet = await sphere(world, 'garnet', 'broam');
+      const mark = await sphere(world, 'diamond', 'mark');
+      const broam = await sphere(world, 'diamond', 'broam');
+      const dun = world.dun.find((coin) => coin.item === garnet.item)!;
+      const { merchant, buyer } = await shop(world, {
+        fee: 10,
+        purse: [
+          { uuid: big.uuid, quantity: 1 },
+          { uuid: dun.uuid, quantity: 3 },
+          { uuid: mark.uuid, quantity: 10 },
+        ],
+      });
+      const page = await openExchange(world, merchant);
+      const shown = async () =>
+        nbsp((await page.locator(`${EXCHANGE}-content`).textContent()) ?? '');
+      assert.match(await shown(), /14 \(170 mk\), .* 3 dun/);
+      assert.match(await shown(), /: 6 mk\)/);
+      await page.locator(`${EXCHANGE} input[value="gems"]`).check();
+      await shoot(page, 'change-exemple');
+      await page.locator(`${EXCHANGE} input[name="dun"]`).uncheck();
+      await page.click(`${EXCHANGE} [data-action="exchange"]`);
+      // 100 mk de saphir et 10 marks : 110 mk en diamant ; les dun n'ont pas bougé.
+      await eventually(async () =>
+        assert.deepEqual((await wallet(world, buyer)).counts, {
+          [broam.name]: 27,
+          [mark.name]: 2,
+          [dun.name]: 3,
+        }),
+      );
+    },
+  },
+  {
+    name: 'change : stock court complété et annoncé, refusé s’il change avant la confirmation',
+    when: hasSpheres,
+    async run(world) {
+      const big = await sphere(world, 'sapphire', 'broam');
+      const broam = await sphere(world, 'diamond', 'broam');
+      const garnet = await sphere(world, 'garnet', 'broam');
+      const ruby = await sphere(world, 'ruby', 'mark');
+      const { merchant, buyer } = await shop(world, {
+        infinite: false,
+        stock: [
+          { uuid: broam.uuid, quantity: 10 },
+          { uuid: garnet.uuid, quantity: 3 },
+          { uuid: ruby.uuid, quantity: 6 },
+        ],
+        purse: [{ uuid: big.uuid, quantity: 1 }],
+      });
+      const page = await openExchange(world, merchant);
+      const announcedChange = async () => {
+        await page.locator(`${EXCHANGE} [role="alert"]`).waitFor();
+        const result = page.locator(`${EXCHANGE} .cosmere-item-piles-exchange-result`);
+        const shown = nbsp((await result.textContent()) ?? '');
+        assert.ok(shown.includes(`10 ${broam.name} (40 mk)`), shown);
+        assert.ok(shown.includes(`3 ${garnet.name} (60 mk)`), shown);
+      };
+      const setGarnet = (quantity: number) =>
+        world.gm.page.evaluate(
+          ([id, name, quantity]) =>
+            (window as any).game.actors
+              .get(id)
+              .items.find((i: any) => i.name === name)
+              .update({ 'system.quantity': quantity }),
+          [merchant, garnet.item, quantity] as const,
+        );
+      await announcedChange();
+      await shoot(page, 'change-stock-court');
+      await setGarnet(2);
+      await page.click(`${EXCHANGE} [data-action="exchange"]`);
+      await page.locator('#notifications .warning').first().waitFor();
+      assert.deepEqual((await wallet(world, buyer)).counts, { [big.name]: 1 });
+      assert.deepEqual((await wallet(world, merchant)).counts, {
+        [broam.name]: 10,
+        [garnet.name]: 2,
+        [ruby.name]: 6,
+      });
+
+      await setGarnet(3);
+      await page.click(`${MERCHANT} .cosmere-item-piles-exchange-button`);
+      await announcedChange();
+      await page.click(`${EXCHANGE} [data-action="exchange"]`);
+      await eventually(async () =>
+        assert.deepEqual((await wallet(world, buyer)).counts, {
+          [broam.name]: 10,
+          [garnet.name]: 3,
+        }),
+      );
     },
   },
   {

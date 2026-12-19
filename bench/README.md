@@ -9,7 +9,7 @@ Foundry est sous licence.
 | Fichier (`scenarios/`) | Scénarios |
 | --- | --- |
 | `merchant.ts` | achat, deux objets, prix à centimes, vente par le joueur, réserve limitée |
-| `dun.ts` | sphères dun : paiement, commission, échange, tas ; sans la monnaie, rien ne change |
+| `dun.ts` | changeur de sphères (diamants, place, stock, commission) ; sphères dun : paiement, commission, recharge, tas ; sans la monnaie, rien ne change |
 | `amounts.ts` | montants en texte : ajouter, retirer, transférer, table aléatoire (API d'Item Piles) |
 | `piles.ts` | tas : création, partage et ramassage au double-clic sur le jeton |
 | `players.ts` | don d'un objet, échange d'un objet contre des pièces |

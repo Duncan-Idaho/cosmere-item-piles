@@ -15,7 +15,14 @@ export const registry = (): CurrencyRegistry => ({
       secondary: [
         { id: 'diamond', conversionRate: 1, base: true },
         { id: 'garnet', conversionRate: 5 },
+        { id: 'heliodor', conversionRate: 5 },
+        { id: 'topaz', conversionRate: 5 },
         { id: 'ruby', conversionRate: 10 },
+        { id: 'smokestone', conversionRate: 10 },
+        { id: 'zircon', conversionRate: 10 },
+        { id: 'amethyst', conversionRate: 25 },
+        { id: 'sapphire', conversionRate: 25 },
+        { id: 'emerald', conversionRate: 50 },
       ],
     },
   },
@@ -93,14 +100,19 @@ export const boxingsOnlyIndex = () =>
   index().filter((entry) => entry.system?.price?.currency !== 'spheres');
 
 /**
- * Une monnaie à sphères complète, comme celle du système 3.1.2 : tailles 0,2 / 1 / 4 × facteurs de
- * gemme 1, 5 (×3), 10 (×3), 25 (×2), 50 : 30 objets pour 12 valeurs.
+ * Une monnaie à sphères complète, comme celle du système 3.1.2 : trois tailles × dix gemmes, 30 objets
+ * pour 12 valeurs. L'image dit la gemme et la taille, comme en jeu.
  */
 export function fullSpheres(): IndexEntry[] {
-  const factors = [1, 5, 5, 5, 10, 10, 10, 25, 25, 50];
-  return [0.2, 1, 4].flatMap((size, s) =>
-    factors.map((factor, f) =>
-      coin(100 + s * 10 + f, 'spheres', Number((size * factor).toFixed(1))),
-    ),
+  const { primary, secondary } = registry().spheres!.denominations;
+  return ['chip', 'mark', 'broam'].flatMap((size, s) =>
+    secondary!.map((gem, g) => {
+      const rate = primary.find(({ id }) => id === size)!.conversionRate;
+      const value = Number((rate * gem.conversionRate).toFixed(1));
+      return {
+        ...coin(100 + s * 10 + g, 'spheres', value),
+        img: `icons/sphere_${gem.id}_${size}.webp`,
+      };
+    }),
   );
 }

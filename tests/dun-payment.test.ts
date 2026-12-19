@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exchangeDun, spherePayment, type PaymentCoin } from '../src/payment';
+import { spherePayment, type PaymentCoin } from '../src/payment';
 
 // Valeurs en plus petites pièces. `c` : chargée, `d` : la même, dun.
 const units = [200, 50, 10, 5, 1];
@@ -158,63 +158,5 @@ describe('autres payeurs', () => {
         }
       }
     }
-  });
-});
-
-describe('échange de dun contre des chargées', () => {
-  const swap = (
-    given: Record<string, number>,
-    reserve: Record<string, number> | 'infinite',
-    percent = 0,
-  ) => {
-    const result = exchangeDun({
-      given: owns(given),
-      charged,
-      dun,
-      chargedKey: (key) => key.replace('d', 'c'),
-      reserve: reserve === 'infinite' ? reserve : owns(reserve),
-      fee: percent,
-    });
-    return (
-      result && {
-        received: Object.fromEntries(result.received),
-        given: result.units.given,
-        fee: result.units.fee,
-      }
-    );
-  };
-
-  it('sans commission, une pour une : les mêmes sphères', () => {
-    expect(swap({ d10: 3, d1: 2 }, 'infinite')).toEqual({
-      received: { c10: 3, c1: 2 },
-      given: 32,
-      fee: 0,
-    });
-  });
-
-  it('complète avec d’autres sphères de même valeur quand le marchand n’a pas les mêmes', () => {
-    expect(swap({ d10: 2 }, { c10: 1, c5: 2 })?.received).toEqual({ c10: 1, c5: 2 });
-    // La même 5 rendue d'abord bloquerait le compte : 10 se fait avec la 10.
-    expect(swap({ d5: 2 }, { c5: 1, c10: 1 })?.received).toEqual({ c10: 1 });
-  });
-
-  it('refuse au-delà du stock de chargées', () => {
-    expect(swap({ d50: 1 }, { c10: 4, d50: 9 })).toBeUndefined();
-    expect(swap({ d5: 1 }, { c10: 4 })).toBeUndefined();
-  });
-
-  it('avec une commission, arrondie en faveur du marchand', () => {
-    expect(swap({ d50: 2 }, 'infinite', 10)).toEqual({
-      received: { c50: 1, c10: 4 },
-      given: 100,
-      fee: 10,
-    });
-    expect(swap({ d5: 1 }, 'infinite', 10)).toMatchObject({ received: { c1: 4 }, fee: 1 });
-    expect(swap({ d1: 1 }, 'infinite', 10)).toBeUndefined(); // rien à rendre.
-    expect(swap({ d50: 1 }, 'infinite', 100)).toBeUndefined();
-  });
-
-  it('rien donné, rien échangé', () => {
-    expect(swap({}, 'infinite')).toBeUndefined();
   });
 });

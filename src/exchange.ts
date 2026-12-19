@@ -1,11 +1,21 @@
-// L'échange de sphères dun contre des chargées chez un marchand : le bouton de sa fenêtre, la fenêtre
-// d'échange, et l'échange lui-même, fait par le MJ (un joueur ne peut pas modifier le marchand). Le
-// joueur propose, le MJ refait le calcul avec l'état du moment et n'applique que ce qui a été annoncé.
+// Le changeur de sphères d'un marchand : le bouton de sa fenêtre, la fenêtre de change, et l'échange
+// lui-même, fait par le MJ (un joueur ne peut pas modifier le marchand). Une seule fenêtre pour
+// recharger des dun, avoir plus de diamants ou moins de sphères : le joueur choisit un objectif pour
+// toute sa bourse, le MJ refait le calcul (`change.ts`) avec l'état du moment et n'applique que ce qui
+// a été annoncé.
+import { changeSpheres, GOALS, type Change, type Goal } from './change';
 import { MODULE_ID } from './constants';
-import { chargedByDun, coinValues, dunCurrency, formatValue, valueFormat } from './currencies';
+import {
+  CHARGED,
+  chargedByDun,
+  coinValues,
+  dunCurrency,
+  formatValue,
+  gemRates,
+  valueFormat,
+} from './currencies';
 import type { CurrencyContext } from './currency-context';
 import { cleanFee, FEE_FLAG, merchantFee } from './merchants';
-import { exchangeDun, type Exchange } from './payment';
 import {
   amountWarning,
   coinLabel,
@@ -41,54 +51,59 @@ function isClosed(api: TradeApi, merchant: object): boolean {
   return api.getActorFlagData(merchant).openTimes?.status === 'closed';
 }
 
-/** Les sphères dun d'un personnage, de la plus forte à la plus faible. */
-export function dunOwned(
+/** Les sphères d'un personnage que le marchand connaît, de la plus forte à la plus faible. */
+function spheresOwned(
   api: TradeApi,
   context: CurrencyContext,
+  merchant: object,
   actor: object,
-): { uuid: string; quantity: number }[] {
-  const states = chargedByDun(context.index);
-  const values = coinValues(context.registry, context.index);
-  return [...entriesByUuid(api, actor)]
-    .filter(([uuid, entry]) => states.has(uuid) && Number(entry.quantity) > 0)
-    .map(([uuid, entry]) => ({ uuid, quantity: Number(entry.quantity) }))
-    .sort((a, b) => (values.get(b.uuid) ?? 0) - (values.get(a.uuid) ?? 0));
+): { uuid: string; quantity: number; dun: boolean }[] {
+  const coins = readMerchantCoins(api, context, merchant);
+  const owned = holdingsOf(api, actor);
+  if (!coins || owned === 'infinite') return [];
+  const list = (from: typeof coins.charged, dun: boolean) =>
+    from.map(({ key, units }) => ({ uuid: key, quantity: owned.get(key) ?? 0, dun, units }));
+  return [...list(coins.dun, true), ...list(coins.charged, false)]
+    .filter(({ quantity }) => quantity > 0)
+    .sort((a, b) => +b.dun - +a.dun || b.units - a.units);
 }
 
-/** Le marchand peut-il échanger des dun : monnaie au registre, et sphères du module dans sa liste ? */
+/** Le marchand change-t-il des sphères : un monde qui en a, et une liste que le module connaît ? */
 export function canExchange(api: TradeApi, context: CurrencyContext, merchant: object): boolean {
   return (
-    !!dunCurrency(context.currencyId, context.registry) &&
+    context.currencyId === CHARGED &&
     api.isItemPileMerchant(merchant) &&
-    !!readMerchantCoins(api, context, merchant)?.dun.length
+    !!readMerchantCoins(api, context, merchant)?.charged.length
   );
 }
 
-/** L'échange de `given` chez un marchand ; `undefined` s'il est impossible. */
+/** Le plus grand échange possible vers un objectif ; `undefined` s'il ne changerait rien. */
 export function computeExchange(
   api: TradeApi,
   context: CurrencyContext,
   merchant: object,
   buyer: object,
-  given: Quantities,
-): (Exchange & { smallest: number }) | undefined {
+  goal: Goal,
+  withDun = true,
+): (Change & { smallest: number }) | undefined {
   const coins = readMerchantCoins(api, context, merchant);
-  if (!coins?.dun.length) return undefined;
+  if (!coins || !GOALS.includes(goal)) return undefined;
   const states = chargedByDun(context.index);
-  const owned = holdingsOf(api, buyer);
-  for (const [uuid, n] of given) {
-    if (!states.has(uuid) || !Number.isInteger(n) || n <= 0) return undefined;
-    if (owned !== 'infinite' && n > (owned.get(uuid) ?? 0)) return undefined;
-  }
-  const exchange = exchangeDun({
-    given,
+  const rates = gemRates(context.registry, context.index);
+  // Sans image reconnue, « le plus de diamants » ne veut rien dire.
+  if (goal === 'gems' && ![...rates.values()].includes(1)) return undefined;
+  const purse = spheresOwned(api, context, merchant, buyer).filter(({ dun }) => withDun || !dun);
+  const change = changeSpheres({
+    goal,
+    purse: new Map(purse.map(({ uuid, quantity }) => [uuid, quantity])),
     charged: coins.charged,
     dun: coins.dun,
     chargedKey: (uuid) => states.get(uuid),
+    gemRate: (uuid) => rates.get(uuid),
     reserve: holdingsOf(api, merchant),
     fee: merchantFee(merchant),
   });
-  return exchange && { ...exchange, smallest: coins.smallest };
+  return change && { ...change, smallest: coins.smallest };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -97,8 +112,11 @@ export function computeExchange(
 export interface ExchangeRequest {
   merchant: string;
   buyer: string;
-  given: [string, number][];
+  goal: Goal;
+  /** Les dun sont du change ; faux si le joueur refuse la commission. */
+  withDun: boolean;
   /** Ce que la fenêtre a annoncé : l'échange est refusé s'il n'est plus possible tel quel. */
+  given: [string, number][];
   received: [string, number][];
 }
 
@@ -140,21 +158,24 @@ export async function performExchange(
   buyer: ExchangeActor,
   request: ExchangeRequest,
   user: object,
-  announce: (exchange: Exchange, given: Quantities) => Promise<unknown>,
+  announce: (exchange: Change) => Promise<unknown>,
 ): Promise<ExchangeResult> {
   if (!buyer.testUserPermission?.(user, 'OWNER')) return 'COSMERE_ITEM_PILES.Exchange.Refused';
   if (!canExchange(api, context, merchant) || isClosed(api, merchant)) return CHANGED;
-  const given = new Map(request.given);
-  const exchange = computeExchange(api, context, merchant, buyer, given);
-  if (!exchange || !same(exchange.received, new Map(request.received))) return CHANGED;
+  const { goal, withDun } = request;
+  const exchange = computeExchange(api, context, merchant, buyer, goal, withDun);
+  if (!exchange) return CHANGED;
+  const { given, received } = exchange;
+  if (!same(given, new Map(request.given))) return CHANGED;
+  if (!same(received, new Map(request.received))) return CHANGED;
 
   const minus = (coins: Quantities) => [...coins].map(([uuid, n]) => [uuid, -n] as const);
   const infinite = holdingsOf(api, merchant) === 'infinite';
-  // Les dun vont au marchand même à réserve infinie, comme les pièces d'un achat dans Item Piles.
-  const toMerchant = new Map([...given, ...(infinite ? [] : minus(exchange.received))]);
+  // Les sphères données vont au marchand même à réserve infinie, comme les pièces d'un achat dans Item Piles.
+  const toMerchant = new Map([...given, ...(infinite ? [] : minus(received))]);
   await moveCoins(api, merchant, toMerchant);
-  await moveCoins(api, buyer, new Map([...minus(given), ...exchange.received]));
-  await announce(exchange, given);
+  await moveCoins(api, buyer, new Map([...minus(given), ...received]));
+  await announce(exchange);
   return undefined;
 }
 
@@ -191,7 +212,7 @@ function element(tag: string, className = '', text = ''): HTMLElement {
 /** Le montant de la commission d'un échange, en texte ; vide s'il n'y en a pas. */
 function feeText(
   context: CurrencyContext,
-  exchange: Exchange,
+  exchange: Change,
   smallest: number,
   localize: Localize,
 ): string {
@@ -201,14 +222,13 @@ function feeText(
   return amountWarning(key, exchange.units.fee * smallest, format ?? { unit: '' }, localize);
 }
 
-/** Le contenu de la carte de chat d'un échange : sphères dun données, chargées reçues, commission. */
+/** Le contenu de la carte de chat d'un échange : sphères données, reçues, commission. */
 export function exchangeCard(
   api: TradeApi,
   context: CurrencyContext,
   merchant: ExchangeActor,
   buyer: ExchangeActor,
-  exchange: Exchange,
-  given: Quantities,
+  exchange: Change,
   localize: Localize,
 ): string {
   const entries = entriesByUuid(api, merchant);
@@ -221,7 +241,7 @@ export function exchangeCard(
   card.append(title);
   const list = (key: string, coins: Quantities) =>
     card.append(element('strong', '', localize(key)), ...coinLines(context, entries, coins));
-  list('COSMERE_ITEM_PILES.Exchange.Given', given);
+  list('COSMERE_ITEM_PILES.Exchange.Given', exchange.given);
   list('COSMERE_ITEM_PILES.Exchange.Received', exchange.received);
   const smallest = readMerchantCoins(api, context, merchant)?.smallest ?? 1;
   const fee = feeText(context, exchange, smallest, localize);
@@ -229,13 +249,13 @@ export function exchangeCard(
   return card.outerHTML;
 }
 
-/** Ce que la fenêtre d'échange demande de faire. */
-export type Proposal = Pick<ExchangeRequest, 'given' | 'received'>;
+/** Ce que la fenêtre de change demande de faire. */
+export type Proposal = Omit<ExchangeRequest, 'merchant' | 'buyer'>;
 
 /**
- * Remplit la fenêtre d'échange : une quantité par pile de dun, et en dessous ce que le marchand rend.
- * Renvoie de quoi lire la proposition affichée. Toutes les dun sont proposées si le marchand peut les
- * échanger, aucune sinon.
+ * Remplit la fenêtre de change : ce que le joueur possède, un objectif par ligne avec le nombre de
+ * sphères qu'il laisse, et ce qui changera de mains. Renvoie de quoi lire la proposition affichée. Un
+ * objectif qui ne changerait rien est indisponible ; le premier possible est choisi.
  */
 export function fillExchange(
   root: HTMLElement,
@@ -247,60 +267,111 @@ export function fillExchange(
   localize: Localize,
 ): () => Proposal | undefined {
   const context = readContext();
-  const entries = entriesByUuid(api, merchant);
-  const owned = dunOwned(api, context, buyer);
-  const all = new Map(owned.map(({ uuid, quantity }) => [uuid, quantity]));
-  const start = computeExchange(api, context, merchant, buyer, all) ? all : new Map();
-  const fee = merchantFee(merchant);
+  const say = (key: string, values: Record<string, string | number> = {}) =>
+    Object.entries(values).reduce(
+      (text, [name, value]) => text.replace(`{${name}}`, () => String(value)),
+      localize(`COSMERE_ITEM_PILES.Exchange.${key}`),
+    );
+  const owned = spheresOwned(api, context, merchant, buyer);
+  const dun = owned.filter((sphere) => sphere.dun);
+  const count = (list: typeof owned) => list.reduce((sum, { quantity }) => sum + quantity, 0);
+  const spheres = count(owned);
 
   root.replaceChildren();
-  if (!owned.length) {
-    root.append(element('p', '', localize('COSMERE_ITEM_PILES.Exchange.None')));
+  if (!spheres) {
+    root.append(element('p', '', say('None')));
     if (confirm) confirm.disabled = true;
     return () => undefined;
   }
-  root.append(
-    element('p', 'hint', localize('COSMERE_ITEM_PILES.Exchange.Hint')),
-    element('strong', '', localize('COSMERE_ITEM_PILES.Exchange.Given')),
-  );
-  const inputs = owned.map(({ uuid, quantity }) => {
+  const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
+  const values = coinValues(context.registry, context.index);
+  const valueOf = (list: typeof owned) =>
+    list.reduce((sum, { uuid, quantity }) => sum + quantity * (values.get(uuid) ?? 0), 0);
+  const amount = (value: number) =>
+    formatValue(value, format ?? { unit: '' }).replace(/ /g, '\u00a0');
+  const summary = { amount: amount(valueOf(owned)), count: spheres, dun: count(dun) };
+  root.append(element('p', '', say(dun.length ? 'PurseDun' : 'Purse', summary)));
+
+  const hasDun = !!dunCurrency(context.currencyId, context.registry);
+  const choices = GOALS.filter((goal) => goal !== 'recharge' || hasDun).map((goal) => {
     const row = element('label', 'cosmere-item-piles-exchange-row');
     const input = document.createElement('input');
-    input.type = 'number';
-    input.min = '0';
-    input.max = String(quantity);
-    input.step = '1';
-    input.value = String(start.get(uuid) ?? 0);
-    input.dataset.uuid = uuid;
-    row.append(...coinLines(context, entries, new Map([[uuid, quantity]])), input);
+    input.type = 'radio';
+    input.name = 'goal';
+    input.value = goal;
+    const left = element('span');
+    row.append(input, element('span', '', say(`Goals.${goal}`)), left);
     root.append(row);
-    return input;
+    return { goal, row, input, left };
   });
+
+  const fee = merchantFee(merchant);
+  const withDun = document.createElement('input');
+  withDun.type = 'checkbox';
+  withDun.name = 'dun';
+  withDun.checked = true;
+  const feeLabel = element('span');
+  if (fee && dun.length) {
+    const row = element('label', 'cosmere-item-piles-exchange-row');
+    row.append(withDun, feeLabel);
+    root.append(row);
+  }
   const result = element('div', 'cosmere-item-piles-exchange-result');
   root.append(result);
 
   let proposal: Proposal | undefined;
   const update = () => {
     const now = readContext();
-    const given = new Map(
-      inputs.map((i) => [i.dataset.uuid!, Number(i.value)] as const).filter(([, n]) => n !== 0),
-    );
-    const exchange = given.size ? computeExchange(api, now, merchant, buyer, given) : undefined;
-    proposal = exchange && { given: [...given], received: [...exchange.received] };
-    if (confirm) confirm.disabled = !exchange;
-    result.replaceChildren(element('strong', '', localize('COSMERE_ITEM_PILES.Exchange.Received')));
-    if (exchange) {
-      result.append(...coinLines(now, entriesByUuid(api, merchant), exchange.received));
-      const text = feeText(now, exchange, exchange.smallest, localize);
-      if (text) result.append(element('p', '', `${text} (${fee} %)`));
-    } else if (given.size) {
-      const text = localize('COSMERE_ITEM_PILES.Exchange.Impossible');
-      const alert = element('p', 'notification warning', text);
-      alert.setAttribute('role', 'alert');
-      result.append(alert);
+    const change = (goal: Goal) =>
+      computeExchange(api, now, merchant, buyer, goal, withDun.checked);
+    const changes = new Map(choices.map(({ goal }) => [goal, change(goal)]));
+    const sum = (coins: Quantities) => [...coins.values()].reduce((all, n) => all + n, 0);
+    for (const { goal, row, input, left } of choices) {
+      const possible = changes.get(goal);
+      input.disabled = !possible;
+      if (!possible) input.checked = false;
+      row.classList.toggle('disabled', !possible);
+      const after = possible ? spheres - sum(possible.given) + sum(possible.received) : 0;
+      left.textContent = possible ? say(after === 1 ? 'CountOne' : 'Count', { count: after }) : '';
     }
+    const chosen =
+      choices.find(({ input }) => input.checked) ?? choices.find(({ input }) => !input.disabled);
+    if (chosen) chosen.input.checked = true;
+    const exchange = chosen && changes.get(chosen.goal);
+    proposal = exchange && {
+      goal: chosen.goal,
+      withDun: withDun.checked,
+      given: [...exchange.given],
+      received: [...exchange.received],
+    };
+    // Ce que coûte ce choix ; dun refusées, ce que coûterait de toutes les recharger.
+    const smallest = readMerchantCoins(api, now, merchant)?.smallest ?? 1;
+    const all = Math.ceil((Math.round(valueOf(dun) / smallest) * fee) / 100);
+    const cost = exchange && withDun.checked ? exchange.units.fee : all;
+    feeLabel.textContent = say('WithDun', { amount: amount(cost * smallest) });
+    if (confirm) confirm.disabled = !exchange;
+    result.replaceChildren();
+    const alert = (key: string) => {
+      const shown = element('p', 'notification warning', say(key));
+      shown.setAttribute('role', 'alert');
+      result.append(shown);
+    };
+    if (!exchange) return alert('Impossible');
+    if (!exchange.complete) alert('Partial');
+    const entries = entriesByUuid(api, merchant);
+    const column = (key: string, coins: Quantities) => {
+      const shown = element('div');
+      shown.append(element('strong', '', say(key)), ...coinLines(now, entries, coins));
+      return shown;
+    };
+    const columns = element('div', 'cosmere-item-piles-exchange-columns');
+    columns.append(column('Given', exchange.given), column('Received', exchange.received));
+    result.append(columns);
+    const text = feeText(now, exchange, exchange.smallest, localize);
+    if (text) result.append(element('p', '', `${text} (${fee} %)`));
   };
-  for (const input of inputs) input.addEventListener('input', update);
+  for (const { input } of choices) input.addEventListener('change', update);
+  withDun.addEventListener('change', update);
   update();
   return () => proposal;
 }
@@ -338,7 +409,8 @@ export function renderBar(
   };
   if (bar.onExchange) {
     const label = localize('COSMERE_ITEM_PILES.Exchange.Button');
-    const text = bar.owned ? `${label} (${bar.owned})` : label;
+    const dun = localize('COSMERE_ITEM_PILES.Exchange.Owned');
+    const text = bar.owned ? `${label} ${dun.replace('{amount}', bar.owned)}` : label;
     add('cosmere-item-piles-exchange-button', 'fas fa-right-left', text, bar.onExchange);
   }
   if (bar.onFee) {
@@ -412,8 +484,8 @@ export function registerExchangeSocket(
     )) as unknown as (ExchangeActor | null)[];
     if (!api || !user || !merchant || !buyer) return CHANGED;
     const context = readContext();
-    return performExchange(api, context, merchant, buyer, request, user, (exchange, given) => {
-      const card = exchangeCard(api, context, merchant, buyer, exchange, given, localize);
+    return performExchange(api, context, merchant, buyer, request, user, (exchange) => {
+      const card = exchangeCard(api, context, merchant, buyer, exchange, localize);
       return postCard(card, buyer, userId);
     });
   };
@@ -438,7 +510,7 @@ async function openExchange(
   const answer = await waitDialog({
     window: { title: 'COSMERE_ITEM_PILES.Exchange.Title', icon: 'fas fa-right-left' },
     classes: ['cosmere-item-piles-exchange'],
-    position: { width: 420 },
+    position: { width: 520 },
     content: '<div class="cosmere-item-piles-exchange-content"></div>',
     buttons: [
       {
@@ -510,17 +582,16 @@ interface MerchantWindow {
 }
 
 /** La valeur des dun d'un personnage, en texte ; vide s'il n'en a pas. */
-function dunText(api: TradeApi, context: CurrencyContext, actor: object): string {
+function dunText(api: TradeApi, context: CurrencyContext, merchant: object, actor: object): string {
   const values = coinValues(context.registry, context.index);
-  const total = dunOwned(api, context, actor).reduce(
-    (sum, { uuid, quantity }) => sum + quantity * (values.get(uuid) ?? 0),
-    0,
-  );
+  const total = spheresOwned(api, context, merchant, actor)
+    .filter(({ dun }) => dun)
+    .reduce((sum, { uuid, quantity }) => sum + quantity * (values.get(uuid) ?? 0), 0);
   const format = valueFormat(context.currencyId, context.registry, context.index, context.localize);
   return total && format ? formatValue(total, format) : '';
 }
 
-/** À chaque rendu ou changement d'un marchand : sa barre, si le monde a des sphères dun. */
+/** À chaque rendu ou changement d'un marchand : sa barre, si le monde a des sphères. */
 export function displayMerchantBar(
   app: MerchantWindow,
   api: TradeApi,
@@ -530,12 +601,14 @@ export function displayMerchantBar(
   const root = document.getElementById(app.id);
   const merchant = app.merchant?.actor ?? app.merchant;
   if (!root || !merchant) return;
-  if (!canExchange(api, readContext(), merchant)) return renderBar(root, undefined, localize);
+  const context = readContext();
+  if (!canExchange(api, context, merchant)) return renderBar(root, undefined, localize);
   const buyer = app.recipient ? (app.recipient.actor ?? app.recipient) : undefined;
   const bar: MerchantBar = { fee: merchantFee(merchant) };
-  if (foundryGame().user.isGM) bar.onFee = () => void openFee(merchant, localize);
+  const hasDun = !!dunCurrency(context.currencyId, context.registry);
+  if (hasDun && foundryGame().user.isGM) bar.onFee = () => void openFee(merchant, localize);
   if (buyer?.isOwner && !isClosed(api, merchant)) {
-    bar.owned = dunText(api, readContext(), buyer);
+    bar.owned = dunText(api, context, merchant, buyer);
     bar.onExchange = () => void openExchange(api, readContext, merchant, buyer, localize);
   }
   renderBar(root, bar, localize);
