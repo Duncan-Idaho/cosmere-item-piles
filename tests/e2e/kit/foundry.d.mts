@@ -27,7 +27,10 @@ export function marquer<T extends object>(donnees: T, marque: string): T & { fla
 export function attendrePret(page: Page, delaiMs?: number): Promise<void>;
 export function connecter(navigateur: Browser, url: string, utilisateur: string, options?: { canvas?: boolean }): Promise<SessionBanc>;
 export function quitter(session?: Pick<SessionBanc, 'context'> | null): Promise<void>;
-export function activerModules(page: Page, ids: string[]): Promise<void>;
+/** Rend les modules `facultatifs` inactifs ou absents ; un module de `ids` resté inactif est une erreur. */
+export function activerModules(page: Page, ids: string[], options?: { facultatifs?: string[] }): Promise<{ id: string; raison: string }[]>;
+/** Fait échouer l'essai, avec la raison, si le module n'est pas actif dans la page. */
+export function exigerModule(page: Page, id: string): Promise<void>;
 /** Rôle : PLAYER (par défaut), TRUSTED, ASSISTANT ou GAMEMASTER. */
 export function assurerUtilisateur(page: Page, nom: string, role?: string): Promise<void>;
 export function lireReglage<T = any>(page: Page, cle: string): Promise<T>;

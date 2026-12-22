@@ -18,7 +18,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { appel, adresseService, attendreBanc, BancIndisponible, DELAI_LIBERER_MS } from './client.mjs';
+import { appel, adresseService, attendreBanc, BancIndisponible, DELAI_LIBERER_MS, exigerSysteme, versionSysteme } from './client.mjs';
 import { preparerMonde } from './mise-en-place.mjs';
 
 const SANS_VERDICT = 2;
@@ -85,6 +85,18 @@ async function lireEntreeStandard() {
 }
 
 const citation = (t, marge) => t.split('\n').map((l) => `${marge}> ${l}`).join('\n');
+const ETATS = { ok: 'OK', probleme: '**Problème**' };
+const etatDe = (n) => ETATS[n.etat] ?? 'Non vérifié';
+
+/** Ce que l'humain a écrit sans en faire un problème : sur un point (avec lui), puis sur l'ensemble. */
+function remarques({ fiche, notes }) {
+  const lignes = fiche.points.flatMap((p, i) => {
+    const n = notes.points[i] ?? {};
+    return n.etat !== 'probleme' && n.texte ? [`- Point ${i + 1} (${etatDe(n)}) : ${p.geste} → attendu : ${p.attendu}`, citation(n.texte, '  ')] : [];
+  });
+  if (notes.remarque) lignes.push('- Remarque générale :', citation(notes.remarque, '  '));
+  return lignes.length ? ['', 'Remarques (idées à proposer à l\'humain, pas des problèmes à corriger) :', ...lignes] : [];
+}
 
 /** Le verdict, prêt à recopier mot pour mot dans l'issue. */
 export function compteRendu({ id, fiche, notes, verdict }) {
@@ -95,20 +107,20 @@ export function compteRendu({ id, fiche, notes, verdict }) {
   ];
   fiche.points.forEach((p, i) => {
     const n = notes.points[i] ?? {};
-    const etat = n.etat === 'ok' ? 'OK' : n.etat === 'probleme' ? '**Problème**' : 'Non vérifié';
-    lignes.push(`${i + 1}. ${etat} : ${p.geste} → attendu : ${p.attendu}`);
-    if (n.texte) lignes.push(citation(n.texte, '   '));
+    lignes.push(`${i + 1}. ${etatDe(n)} : ${p.geste} → attendu : ${p.attendu}`);
+    if (n.etat === 'probleme' && n.texte) lignes.push(citation(n.texte, '   '));
     if (n.precision) lignes.push('   Précision donnée ensuite :', citation(n.precision, '   '));
     if (n.aPreciser) lignes.push('   À préciser : l\'humain n\'a rien écrit.');
   });
-  if (notes.remarque) lignes.push('', 'Remarque générale :', citation(notes.remarque, ''));
+  lignes.push(...remarques({ fiche, notes }));
   return lignes.join('\n');
 }
 
 /**
  * Demande (ou retrouve) une recette et attend son verdict. Voir l'en-tête du fichier pour les options de la commande.
  * @param {object|string|URL} [fiche] la fiche, ou le chemin de son fichier JSON ; sinon le premier argument de la commande
- * @param {object} o options de la mise en place (module, liens, modules, generation, mj, joueurs, preparer), et :
+ * @param {object} o options de la mise en place (module, liens, modules, modulesFacultatifs, generation, systeme, mj, joueurs,
+ *   preparer), et :
  * @returns {Promise<{ code: number, recette: object|null }>} le code est aussi posé dans process.exitCode
  */
 export async function recette(fiche, o) {
@@ -127,10 +139,11 @@ export async function recette(fiche, o) {
 
 async function derouler(source, o, sortie) {
   const {
-    module, liens = [], modules = [], generation = '13', mj = 'Gamemaster', joueurs = ['Joueur'], preparer,
+    module, liens = [], modules = [], modulesFacultatifs = [], generation = '13', mj = 'Gamemaster', joueurs = ['Joueur'], preparer,
     env = process.env, fetch = globalThis.fetch, args = process.argv.slice(2),
     monde = preparerMonde, lireEntree = lireEntreeStandard,
     sondeMs, renouvelerMs, repriseMs = REPRISE_MS, injoignableMaxMs = INJOIGNABLE_MAX_MS, attenteS = ATTENTE_REQUETE_S,
+    systeme = env.FOUNDRY_BANCS_SYSTEME,
   } = o;
   if (!module) throw new Error('recette : module attendu');
   const options = lireArguments(args);
@@ -149,7 +162,9 @@ async function derouler(source, o, sortie) {
     const { statut, corps } = await appel(service, 'GET', '/recettes');
     if (statut === 404) throw new Error('le service de bancs ne propose pas les recettes : le mettre à jour');
     if (statut !== 200) throw new Error(`liste des recettes refusée (${statut}) : ${corps?.erreur ?? 'sans détail'}`);
-    return corps.recettes.filter((r) => r.module === module && cleTravail(r.module, r.fiche) === cle);
+    // Le même travail sur une autre version du système est une autre recette.
+    return corps.recettes.filter((r) => r.module === module && cleTravail(r.module, r.fiche) === cle
+      && (r.systeme ?? null) === versionSysteme(systeme));
   };
   const lire = async (id) => {
     const { statut, corps } = await appel(service, 'GET', chemin(id));
@@ -175,9 +190,10 @@ async function derouler(source, o, sortie) {
   /** Préparation d'une recette neuve, jusqu'à « prête ». */
   async function demander() {
     const { statut, corps } = await appel(service, 'POST', '/recettes', {
-      module, generation: String(generation), liens: liens.map((l) => path.resolve(l)), fiche,
+      module, generation: String(generation), liens: liens.map((l) => path.resolve(l)), fiche, ...(systeme ? { systeme } : {}),
     });
     if (statut !== 201) throw new Error(`recette refusée (${statut}) : ${corps?.erreur ?? 'sans détail'}`);
+    await exigerSysteme(service, systeme, corps.banc);
     const { id } = corps.recette;
     sortie(`recette ${id} : demandée`);
     let finie = false;
@@ -187,7 +203,7 @@ async function derouler(source, o, sortie) {
       surPerte: (raison) => { if (!finie) sortie(`recette ${id} : bail perdu (${raison}), préparation abandonnée`); },
     });
     try {
-      await monde(banc.url, { module, modules, mj, joueurs, preparer, contexte: { fiche } });
+      await monde(banc.url, { module, modules, modulesFacultatifs, mj, joueurs, preparer, contexte: { fiche }, journal: sortie });
       finie = true;
       const prete = await appel(service, 'POST', chemin(id, '/prete'), undefined, DELAI_LIBERER_MS);
       if (prete.statut !== 200) throw new Error(`recette non prête (${prete.statut}) : ${prete.corps?.erreur ?? 'sans détail'}`);
@@ -281,7 +297,8 @@ async function derouler(source, o, sortie) {
     if (lue.verdict) return rendre(lue);
     if (lue.archivee) {
       sortie(`recette ${r.id} : périmée sans verdict (instance supprimée). La redemander.`);
-      if (lue.notes.remarque) sortie(citation(lue.notes.remarque, ''));
+      const dites = remarques(lue);
+      if (dites.length) sortie(dites.join('\n'));
       return { code: SANS_VERDICT, recette: lue };
     }
     r = lue;

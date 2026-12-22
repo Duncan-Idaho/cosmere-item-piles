@@ -20,12 +20,16 @@ import { activerModules, assurerUtilisateur, connecter, quitter } from './foundr
  * Prépare le monde d'une instance prête, en session MJ : modules actifs, joueurs, puis la fonction du module.
  * Sert à la mise en place d'un banc et à la recette.
  */
-export async function preparerMonde(url, { module, modules = [], mj = 'Gamemaster', joueurs = ['Joueur'], preparer, contexte = {} }) {
+export async function preparerMonde(url, {
+  module, modules = [], modulesFacultatifs = [], mj = 'Gamemaster', joueurs = ['Joueur'], preparer, contexte = {},
+  journal = (ligne) => console.log(`[banc] ${ligne}`),
+}) {
   // Une place = un Foundry + un navigateur : le navigateur s'ouvre une fois la place prête.
   const navigateur = await chromium.launch();
   try {
     const session = await connecter(navigateur, url, mj);
-    await activerModules(session.page, [module, ...modules]);
+    const inactifs = await activerModules(session.page, [module, ...modules], { facultatifs: modulesFacultatifs });
+    for (const { raison } of inactifs) journal(`module facultatif inactif, le banc continue : ${raison}`);
     for (const joueur of joueurs) await assurerUtilisateur(session.page, joueur);
     if (preparer) await preparer(session.page, { ...contexte, url });
     await quitter(session);
@@ -39,7 +43,10 @@ export async function preparerMonde(url, { module, modules = [], mj = 'Gamemaste
  * @param {string} o.module identifiant du module essayé (premier activé)
  * @param {string[]} o.liens dossiers liés dans l'instance (module construit, module d'essai), relatifs au dossier courant
  * @param {string[]} [o.modules] autres modules à activer (module d'essai, dépendances, installés par le manifeste)
+ * @param {string[]} [o.modulesFacultatifs] modules à activer s'ils le peuvent : inactifs, ils sont annoncés et le banc
+ *   continue (un essai qui en dépend appelle exigerModule, de foundry.mjs)
  * @param {string|number} [o.generation] génération de Foundry
+ * @param {string} [o.systeme] version du système Cosmere ; sinon FOUNDRY_BANCS_SYSTEME, sinon celle du service
  * @param {string} [o.mj] utilisateur MJ du monde
  * @param {string[]} [o.joueurs] joueurs à créer s'ils n'existent pas
  * @param {(page, contexte: { url: string }) => Promise<void>} [o.preparer] prépare le monde (session MJ), une fois par banc
@@ -47,12 +54,12 @@ export async function preparerMonde(url, { module, modules = [], mj = 'Gamemaste
  * @param {object} [o.env] environnement, où sont posés FOUNDRY_BANCS_BAIL et FOUNDRY_BANCS_INSTANCE
  */
 export function miseEnPlace({
-  module, liens = [], modules = [], generation = '13', mj = 'Gamemaster', joueurs = ['Joueur'], preparer,
+  module, liens = [], modules = [], modulesFacultatifs = [], generation = '13', mj = 'Gamemaster', joueurs = ['Joueur'], preparer, systeme,
   journal = (ligne) => console.log(`[banc] ${ligne}`), env = process.env,
 }) {
   return async function globalSetup() {
     const banc = await reserver({
-      module, generation, env,
+      module, generation, env, systeme,
       liens: liens.map((l) => path.resolve(l)),
       surEtat: ({ etat, rang, nom }) => journal(`${nom} : ${etat}${rang ? ` (rang ${rang})` : ''}`),
       surPerte: (raison) => journal(`bail perdu (${raison}) : l'instance est arrêtée par le service`),
@@ -61,7 +68,7 @@ export function miseEnPlace({
     env.FOUNDRY_BANCS_INSTANCE = banc.url;
     journal(`${banc.nom} prêt`);
     try {
-      await preparerMonde(banc.url, { module, modules, mj, joueurs, preparer });
+      await preparerMonde(banc.url, { module, modules, modulesFacultatifs, mj, joueurs, preparer, journal });
     } catch (e) {
       await banc.liberer();
       throw e;

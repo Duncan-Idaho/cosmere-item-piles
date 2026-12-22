@@ -45,6 +45,8 @@ export interface OptionsReservation {
   generation?: string | number;
   /** Dossiers de module liés dans l'instance (chemins absolus). */
   liens?: string[];
+  /** Version du système Cosmere (« 3.2.0 ») ; sinon FOUNDRY_BANCS_SYSTEME, sinon celle du service. */
+  systeme?: string;
   surEtat?: (vue: EtatBanc) => void;
   /** Le service a mis fin au bail (expiré, arrêté). */
   surPerte?: (raison: string) => void;
@@ -55,6 +57,15 @@ export interface OptionsReservation {
   renouvelerMs?: number;
   injoignableMaxMs?: number;
 }
+
+/** Forme d'une version du système telle que le service la rend (« release-3.2.0 » → « 3.2.0 »). */
+export function versionSysteme(systeme: string | null | undefined): string | null;
+
+/** Rend la demande et échoue si le service n'a pas pris la version demandée. */
+export function exigerSysteme(
+  service: { base: string; jeton: string; fetch: typeof globalThis.fetch },
+  systeme: string | undefined, banc: { bail: string; systeme?: string },
+): Promise<void>;
 
 /** Réserve un banc et attend que son instance soit prête. */
 export function reserver(options: OptionsReservation): Promise<Banc>;

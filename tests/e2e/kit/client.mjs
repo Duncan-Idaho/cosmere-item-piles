@@ -127,12 +127,26 @@ class Banc {
   }
 }
 
+/** « release-3.2.0 » et « 3.2.0 » sont la même version ; le service la rend sous la seconde forme. */
+export const versionSysteme = (systeme) => (systeme ? String(systeme).replace(/^release-/, '') : null);
+
+/**
+ * Un service d'avant ignore la version demandée et servirait la sienne sans le dire : la demande est alors rendue.
+ */
+export async function exigerSysteme(service, systeme, banc) {
+  if (!systeme || banc.systeme === versionSysteme(systeme)) return;
+  await appel(service, 'DELETE', `/bancs/${encodeURIComponent(banc.bail)}`, undefined, DELAI_LIBERER_MS);
+  throw new Error('le service de bancs ne sait pas choisir la version du système : le mettre à jour');
+}
+
 /**
  * Réserve un banc et attend que son instance soit prête.
  * @param {object} o
  * @param {string} o.module identifiant du module (sert à nommer l'instance)
  * @param {string|number} [o.generation] génération de Foundry ("13")
  * @param {string[]} [o.liens] dossiers de module (chemins absolus, avec module.json) liés dans l'instance
+ * @param {string} [o.systeme] version du système Cosmere (« 3.2.0 », « prerelease-3.2.0 ») ; sinon FOUNDRY_BANCS_SYSTEME,
+ *   sinon celle du service
  * @param {(vue: object) => void} [o.surEtat] appelé à chaque changement d'état ou de rang (attente, demarrage, pret)
  * @param {(raison: string) => void} [o.surPerte] le service a mis fin au bail (expiré, arrêté)
  * @param {number} [o.attenteMaxMs] attente maximale de la place et du lancement (1 h)
@@ -146,14 +160,15 @@ class Banc {
 export async function reserver({
   module, generation = '13', liens = [], surEtat, surPerte, attenteMaxMs = ATTENTE_MAX_MS,
   env = process.env, fetch = globalThis.fetch, sondeMs = SONDE_MS, renouvelerMs = RENOUVELLEMENT_MS,
-  injoignableMaxMs = INJOIGNABLE_MAX_MS,
+  injoignableMaxMs = INJOIGNABLE_MAX_MS, systeme = env.FOUNDRY_BANCS_SYSTEME,
 }) {
   const adresse = adresseService(env);
   if (adresse.erreur) throw new BancIndisponible(adresse.erreur);
   const service = { ...adresse, fetch };
 
-  const { statut, corps } = await appel(service, 'POST', '/bancs', { module, generation: String(generation), liens });
+  const { statut, corps } = await appel(service, 'POST', '/bancs', { module, generation: String(generation), liens, ...(systeme ? { systeme } : {}) });
   if (statut !== 201) throw new Error(`réservation refusée (${statut}) : ${corps?.erreur ?? 'sans détail'}`);
+  await exigerSysteme(service, systeme, corps);
   return attendreBanc(service, corps, { surEtat, surPerte, attenteMaxMs, sondeMs, renouvelerMs, injoignableMaxMs });
 }
 
