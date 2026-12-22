@@ -15,6 +15,7 @@ import {
   currenciesAreStale,
   dunCurrency,
   dunItemData,
+  isDunUuid,
   type CurrencyRegistry,
   type IndexEntry,
   withDun,
@@ -42,7 +43,8 @@ interface LooseItem {
 }
 
 interface LooseGame {
-  user?: { isGM?: boolean };
+  user?: { id?: string; isGM?: boolean };
+  users?: { activeGM?: { id?: string } | null };
   i18n?: { localize(key: string): string };
   packs?: {
     get(
@@ -60,7 +62,7 @@ interface LooseGame {
   };
   itempiles?: {
     API: Partial<MerchantApi> & {
-      CURRENCIES?: { data?: { uuid?: string }; exchangeRate?: number }[];
+      CURRENCIES?: { data?: { uuid?: string; item?: object }; exchangeRate?: number }[];
       setCurrencies(currencies: object[]): Promise<unknown>;
       setSecondaryCurrencies(currencies: object[]): Promise<unknown>;
       ITEM_SIMILARITIES?: string[];
@@ -155,6 +157,17 @@ export function itemSimilarities(registry: CurrencyRegistry): string[] {
   return ['name', 'type', ...(registry[DUN] ? [STATE_PATH] : [])];
 }
 
+/** Les données de l'objet d'une monnaie ; `states` donne la sphère chargée de chaque dun. */
+async function currencyItem(
+  uuid: string,
+  states: Map<string, string>,
+): Promise<object | undefined> {
+  const charged = states.get(uuid);
+  const item = (await fromUuid(charged ?? uuid)) as { toObject(): object } | null;
+  if (!item) return undefined;
+  return charged ? dunItemData(item.toObject()) : item.toObject();
+}
+
 /** Réapplique les monnaies dans Item Piles (MJ seulement : ce sont des réglages du monde). */
 export async function applyCurrencies(): Promise<void> {
   const { user, itempiles } = foundryGame();
@@ -165,10 +178,8 @@ export async function applyCurrencies(): Promise<void> {
   // Item Piles rend la monnaie avec les données de l'objet, qu'il n'ajoute lui-même qu'au chargement.
   const states = dunCurrency(currencyId, registry) ? chargedByDun(index) : new Map();
   for (const currency of currencies) {
-    const charged = states.get(currency.data.uuid);
-    const item = (await fromUuid(charged ?? currency.data.uuid)) as { toObject(): object } | null;
-    if (!item) continue;
-    currency.data.item = charged ? dunItemData(item.toObject()) : item.toObject();
+    const item = await currencyItem(currency.data.uuid, states);
+    if (item) currency.data.item = item;
   }
   const previous = [...(itempiles.API.CURRENCIES ?? [])];
   await itempiles.API.setCurrencies(currencies);
@@ -227,6 +238,39 @@ export async function syncCurrencies(): Promise<void> {
   if (currenciesAreStale(API.CURRENCIES ?? [], target, managed)) await applyCurrencies();
   // Les marchands tirés avant l'arrivée ou après le départ des sphères dun.
   await eachMerchant(refreshMerchantDun);
+}
+
+/**
+ * Item Piles réapplique les défauts de l'intégration peu après `item-piles-ready` (monde neuf,
+ * `INTEGRATION_VERSION` plus récente) : les monnaies y perdent les données de leur objet, et il ne
+ * sait pas charger celles d'une sphère dun. Les rendre à la liste en place, sans y changer le reste.
+ */
+export async function restoreCurrencyData(): Promise<void> {
+  const { user, users, itempiles } = foundryGame();
+  if (!user?.isGM || !itempiles) return;
+  if (users?.activeGM && users.activeGM.id !== user.id) return;
+  const stored: { data?: { uuid?: string; item?: object } }[] = itempiles.API.CURRENCIES ?? [];
+  if (!stored.some(({ data }) => isDunUuid(data?.uuid) && !data?.item)) return;
+  await loadIndex();
+  const states = chargedByDun(readCurrencyContext().index);
+  let restored = false;
+  const currencies = [];
+  for (const currency of stored) {
+    const { data } = currency;
+    const item = data?.uuid && !data.item ? await currencyItem(data.uuid, states) : undefined;
+    restored ||= !!item;
+    currencies.push(item ? { ...currency, data: { ...data, item } } : currency);
+  }
+  if (restored) await itempiles.API.setCurrencies(currencies);
+}
+
+let restoring: ReturnType<typeof setTimeout> | undefined;
+
+/** À chaque écriture d'un réglage : Item Piles écrit ses monnaies plusieurs fois de suite. */
+export function watchCurrencySetting(setting: { key?: string }): void {
+  if (setting.key !== 'item-piles.currencies') return;
+  clearTimeout(restoring);
+  restoring = setTimeout(() => void restoreCurrencyData(), 500);
 }
 
 /** À `setup` : le registre est rempli (le système l'alimente à son `init`, les modules aussi). */

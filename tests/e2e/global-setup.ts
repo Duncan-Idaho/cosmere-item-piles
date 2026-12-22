@@ -14,7 +14,7 @@ import {
   PLAYER2,
   TEST_MODULE,
 } from './universe';
-import { currenciesReady } from './world';
+import { currenciesCarryData, currenciesReady } from './world';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
 
@@ -40,9 +40,11 @@ async function prepare(page: Page): Promise<void> {
   }
 
   // Dans un monde neuf, Item Piles applique les défauts de l'intégration peu après l'ouverture, par-dessus les monnaies que
-  // le module vient de compléter : les dun y perdent leurs données jusqu'au chargement suivant. Les laisser passer d'abord.
+  // le module vient de compléter. Première ouverture : toutes les monnaies gardent leurs données, sans rechargement (#39).
   await page.waitForFunction("game.settings.get('item-piles', 'systemVersion') !== '0.0.0'");
   await atRest(page);
+  const dun = await currenciesCarryData(page);
+  if (!MISTBORN && !dun) throw new Error('aucune monnaie dun à la première ouverture');
 
   // Des réglages connus : monnaie du monde, option désactivée, monnaies d'Item Piles recalculées au rechargement.
   await page.evaluate(async (currency) => {
