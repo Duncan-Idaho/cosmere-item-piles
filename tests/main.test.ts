@@ -10,6 +10,7 @@ const calls = vi.hoisted(() => ({
   readCurrencyContext: vi.fn(() => ({ tag: 'contexte' })),
   registerCurrencySetting: vi.fn(),
   registerLimitedChangeSetting: vi.fn(),
+  watchCurrencySetting: vi.fn(),
   registerItemPilesIntegration: vi.fn(),
   completeItemPilesIntegration: vi.fn(async () => {}),
   prepareMerchant: vi.fn(async () => true),
@@ -68,6 +69,8 @@ afterEach(() => {
 describe('hooks du module', () => {
   it('sont ceux-là, les uns une fois, les autres à chaque fois', () => {
     expect(Object.fromEntries([...hooks].map(([name, { once }]) => [name, once]))).toEqual({
+      createSetting: false,
+      updateSetting: false,
       init: true,
       setup: true,
       'item-piles-ready': true,
@@ -96,6 +99,16 @@ describe('hooks du module', () => {
     fire('item-piles-ready');
     expect(calls.registerItemPilesIntegration).toHaveBeenCalled();
     expect(calls.completeItemPilesIntegration).toHaveBeenCalled();
+  });
+
+  it('chaque écriture d’un réglage est suivie', () => {
+    const setting = { key: 'item-piles.currencies' };
+    fire('createSetting', setting, {});
+    fire('updateSetting', setting, {});
+    expect(calls.watchCurrencySetting.mock.calls.map(([first]) => first)).toEqual([
+      setting,
+      setting,
+    ]);
   });
 
   it('openInterface(app, marchand) prépare le marchand', () => {

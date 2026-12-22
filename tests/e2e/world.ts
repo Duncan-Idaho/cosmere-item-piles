@@ -41,6 +41,23 @@ export const currenciesReady = (page: Page) =>
     )
     .toEqual([]);
 
+/** Attend que chaque monnaie porte les données de son objet, dun comprises ; rend leur nombre de dun. */
+export async function currenciesCarryData(page: Page): Promise<number> {
+  const read = () =>
+    page.evaluate(() => {
+      const currencies: any[] = (window as any).game.itempiles.API.CURRENCIES;
+      const bare = currencies.filter(({ data }) => !data.item?.name).map(({ name }) => name);
+      return {
+        bare: currencies.length ? bare : ['aucune monnaie'],
+        dun: currencies.filter(({ data }) => data.item?.system?.price?.currency === 'dun').length,
+      };
+    });
+  await expect
+    .poll(async () => (await read()).bare, { message: 'monnaies avec données', timeout: 30_000 })
+    .toEqual([]);
+  return (await read()).dun;
+}
+
 /** Attend le repos de chaque page, puis à nouveau : ce que l'une déclenche chez l'autre est arrivé. */
 export async function settle(world: World): Promise<void> {
   for (const page of [...pages(world), ...pages(world)]) {

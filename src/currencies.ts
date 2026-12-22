@@ -103,7 +103,7 @@ export const dunId = (id: string) => DUN + id.slice(DUN.length);
 const uuidOfEntry = (entry: IndexEntry) =>
   entry.uuid ?? `Compendium.${ITEMS_PACK}.Item.${entry._id}`;
 
-const isDunUuid = (uuid: string | undefined) => /\.dun[A-Za-z0-9]{13}$/.test(uuid ?? '');
+export const isDunUuid = (uuid: string | undefined) => /\.dun[A-Za-z0-9]{13}$/.test(uuid ?? '');
 
 /** La monnaie des sphères déchargées qui accompagne une monnaie, si le registre la connaît. */
 export function dunCurrency(

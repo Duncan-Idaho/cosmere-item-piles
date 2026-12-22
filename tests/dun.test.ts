@@ -15,7 +15,9 @@ import {
   itemSimilarities,
   readCurrencyContext,
   registerCurrencySetting,
+  restoreCurrencyData,
   syncCurrencies,
+  watchCurrencySetting,
 } from '../src/currency-context';
 import { buildIntegration } from '../src/item-piles';
 import { cleanFee, isManaged, merchantFee, refreshMerchantDun } from '../src/merchants';
@@ -116,6 +118,7 @@ describe('dans Foundry', () => {
     stored = charged as object[],
     similarities = ['name', 'type'],
     dun = true,
+    isGM = true,
   } = {}) {
     const API = {
       CURRENCIES: stored,
@@ -134,7 +137,7 @@ describe('dans Foundry', () => {
       Item: { dataModels: {} },
     });
     vi.stubGlobal('game', {
-      user: { isGM: true },
+      user: { isGM },
       i18n: { localize: context.localize },
       packs: new Map([['cosmere-rpg.items', { index: fullSpheres() }]]),
       items: [{ system: { isMoney: true, price: { currency: 'dun' } } }],
@@ -166,6 +169,54 @@ describe('dans Foundry', () => {
     expect(API.setItemSimilarities).not.toHaveBeenCalled();
     expect(API.setCurrencies).not.toHaveBeenCalled();
     expect(buildIntegration({}, readCurrencyContext).ITEM_SIMILARITIES).toEqual(['name', 'type']);
+  });
+
+  // Les défauts de l'intégration, qu'Item Piles réapplique à la première ouverture : sans objets.
+  const bare = () => currencies.map((c) => ({ ...c, type: 'item', data: { uuid: c.data.uuid } }));
+
+  it('rend leur objet aux monnaies qu’Item Piles vient de réécrire sans lui', async () => {
+    const { API } = stub({ stored: bare().slice(0, 12) });
+    await restoreCurrencyData();
+    const written = API.setCurrencies.mock.calls[0]![0] as ItemPilesCurrency[];
+    // La liste en place, ni complétée ni réordonnée.
+    expect(written.map((c) => c.data.uuid)).toEqual(
+      bare()
+        .slice(0, 12)
+        .map((c) => c.data.uuid),
+    );
+    for (const currency of written) {
+      expect(currency.data.item).toMatchObject({
+        system: { price: { currency: isDun(currency) ? 'dun' : 'spheres' } },
+      });
+    }
+    vi.clearAllMocks();
+    await restoreCurrencyData();
+    expect(API.setCurrencies).not.toHaveBeenCalled();
+  });
+
+  it('ne touche à rien si aucune dun ne manque de données, ni chez un joueur', async () => {
+    const { API } = stub({ stored: bare().filter((c) => !isDun(c)) });
+    await restoreCurrencyData();
+    expect(API.setCurrencies).not.toHaveBeenCalled();
+    const player = stub({ stored: bare(), isGM: false });
+    await restoreCurrencyData();
+    expect(player.API.setCurrencies).not.toHaveBeenCalled();
+  });
+
+  it('après les écritures d’Item Piles, une seule réparation', async () => {
+    vi.useFakeTimers();
+    const { API } = stub({ stored: bare() });
+    watchCurrencySetting({ key: 'item-piles.decimals' });
+    await vi.runAllTimersAsync();
+    expect(API.setCurrencies).not.toHaveBeenCalled();
+    for (let write = 0; write < 3; write++) {
+      watchCurrencySetting({ key: 'item-piles.currencies' });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(API.setCurrencies).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(API.setCurrencies).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('les dun ne sont pas une monnaie à choisir, et comptent comme des sphères', () => {

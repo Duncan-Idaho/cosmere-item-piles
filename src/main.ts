@@ -4,6 +4,7 @@ import {
   readCurrencyContext,
   registerCurrencySetting,
   registerLimitedChangeSetting,
+  watchCurrencySetting,
 } from './currency-context';
 import type { TradePriceInformation } from './currencies';
 import { displayMerchantBar, displayPileItem, registerExchangeSocket } from './exchange';
@@ -58,6 +59,10 @@ once.call(Hooks, 'item-piles-ready', () => {
   registerItemPilesIntegration();
   void completeItemPilesIntegration();
 });
+
+// Les monnaies qu'Item Piles réécrit sans leurs objets (voir `restoreCurrencyData`).
+on.call(Hooks, 'createSetting', watchCurrencySetting);
+on.call(Hooks, 'updateSetting', watchCurrencySetting);
 
 // Un premier tirage des monnaies à l'ouverture d'un marchand qui n'en a pas encore.
 on.call(Hooks, 'item-piles-openInterface', (_app: unknown, merchant: object) => {
