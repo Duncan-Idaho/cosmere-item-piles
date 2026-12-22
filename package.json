@@ -11,17 +11,19 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:contract": "vitest run --config vitest.contract.config.ts",
-    "bench": "npm run build && node --env-file-if-exists=bench/bench.env bench/run.ts"
+    "test:e2e": "npm run build && playwright test --config playwright.stormlight.config.ts && playwright test --config playwright.mistborn.config.ts",
+    "test:e2e:stormlight": "npm run build && playwright test --config playwright.stormlight.config.ts",
+    "test:e2e:mistborn": "npm run build && playwright test --config playwright.mistborn.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@league-of-foundry-developers/foundry-vtt-types": "^13.346.0-beta.20251209192131",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "handlebars": "^4.7.10",
     "happy-dom": "^21.0.4",
-    "playwright-core": "^1.66.0",
     "prettier": "^3.10.2",
     "svelte": "^4.2.20",
     "typescript": "~5.9.3",

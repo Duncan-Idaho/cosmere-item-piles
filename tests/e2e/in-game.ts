@@ -1,6 +1,6 @@
 // Les outils posés dans la page du jeu (`window.banc`). La fonction `install` est envoyée telle quelle
-// au navigateur : elle ne dépend de rien hors d'elle. Les objets et acteurs créés portent le préfixe
-// `Banc auto`, pour être supprimés au passage suivant.
+// au navigateur : elle ne dépend de rien hors d'elle. Les acteurs et leurs jetons portent la marque du banc
+// (`flags.world.banc`) : la remise à zéro du kit les supprime après l'essai.
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry et d'Item Piles. */
 
@@ -100,6 +100,7 @@ export function install({ prefix }: { prefix: string }): void {
       data.system.quantity = quantity;
       items.push(data);
     }
+    const flags = { world: { banc: 'essai' } };
     const owner = spec.owner && game.users.getName(spec.owner);
     const actor = await w.Actor.create({
       name: `${prefix} ${spec.name}`,
@@ -107,43 +108,12 @@ export function install({ prefix }: { prefix: string }): void {
       // Observateur : les autres joueurs voient l'acteur dans le répertoire.
       ownership: owner ? { default: 2, [owner.id]: 3 } : { default: 2 },
       items,
+      flags,
+      // Un jeton reprend les drapeaux du prototype.
+      prototypeToken: { flags },
     });
     if (spec.pile) await api().updateItemPile(actor, { enabled: true, ...spec.pile });
     return actor.id;
-  };
-
-  /** Supprime ce que les passages précédents ont créé. */
-  const clean = async () => {
-    for (const collection of [game.scenes, game.actors, game.tables]) {
-      for (const document of collection.filter((d: any) => d.name.startsWith(prefix))) {
-        await document.delete();
-      }
-    }
-    await w.ChatMessage.deleteDocuments(game.messages.map((m: any) => m.id));
-  };
-
-  const closeAll = async () => {
-    const apps = [
-      ...Object.values(w.ui.windows),
-      ...foundry.applications.instances.values(),
-    ] as any[];
-    for (const app of apps) {
-      const id = String(app.id ?? '');
-      if (/item-pile|dialog|trade|^app-|Sheet|TJS/i.test(id) || app.document) await app.close();
-    }
-  };
-
-  /** Une scène vide, à soi : les jetons du monde ne gênent pas les clics. */
-  const stage = async () => {
-    const scene = await w.Scene.create({
-      name: `${prefix} scène`,
-      width: 2000,
-      height: 1200,
-      padding: 0,
-      grid: { size: 100 },
-      tokenVision: false,
-    });
-    await scene.activate();
   };
 
   /** Un jeton lié de l'acteur, à `column` cases du coin du banc. */
@@ -157,14 +127,5 @@ export function install({ prefix }: { prefix: string }): void {
     return token.id;
   };
 
-  /** Retire les jetons de la scène : un scénario ne clique pas sur ceux d'un autre. */
-  const clearTokens = async () => {
-    const scene = game.scenes.active;
-    await scene.deleteEmbeddedDocuments(
-      'Token',
-      scene.tokens.map((token: any) => token.id),
-    );
-  };
-
-  w.banc = { clearTokens, coinList, wallet, create, clean, closeAll, place, stage };
+  w.banc = { coinList, wallet, create, place };
 }

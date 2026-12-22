@@ -1,0 +1,8 @@
+{
+  "id": "cosmere-item-piles-banc-dun",
+  "title": "Banc auto : monnaie dun",
+  "description": "Tient lieu de Handbook au banc de cosmere-item-piles : déclare la monnaie dun. Jamais publié.",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "13" },
+  "esmodules": ["dun.js"]
+}

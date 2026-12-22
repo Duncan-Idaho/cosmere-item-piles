@@ -14,5 +14,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "scripts", "bench", "tests", "vite.config.ts"]
+  "include": ["src", "scripts", "tests", "*.config.ts"]
 }

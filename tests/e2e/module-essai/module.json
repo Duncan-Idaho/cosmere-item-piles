@@ -1,0 +1,8 @@
+{
+  "id": "cosmere-item-piles-essais",
+  "title": "Banc auto : remise à zéro et attente de repos",
+  "description": "Module d'essai du banc de cosmere-item-piles, jamais publié.",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "13" },
+  "esmodules": ["essais.js"]
+}
