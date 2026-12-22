@@ -21,6 +21,10 @@ import { currenciesReady } from './world';
 const benchModules = [TEST_MODULE, ...(MISTBORN ? [] : [DUN_MODULE])];
 const modules = ['socketlib', 'lib-wrapper', 'item-piles', ...benchModules];
 
+async function atRest(page: Page): Promise<void> {
+  if (!(await attendreRepos(page))) throw new Error('page pas au repos pendant la préparation');
+}
+
 async function prepare(page: Page): Promise<void> {
   // Rien d'autre d'actif (un Handbook déclarerait sa propre monnaie dun), et la version visée d'Item Piles.
   const active = await page.evaluate(() =>
@@ -35,6 +39,11 @@ async function prepare(page: Page): Promise<void> {
     throw new Error(`Item Piles ${version} actif, ${ITEM_PILES_VERSION} attendu`);
   }
 
+  // Dans un monde neuf, Item Piles applique les défauts de l'intégration peu après l'ouverture, par-dessus les monnaies que
+  // le module vient de compléter : les dun y perdent leurs données jusqu'au chargement suivant. Les laisser passer d'abord.
+  await page.waitForFunction("game.settings.get('item-piles', 'systemVersion') !== '0.0.0'");
+  await atRest(page);
+
   // Des réglages connus : monnaie du monde, option désactivée, monnaies d'Item Piles recalculées au rechargement.
   await page.evaluate(async (currency) => {
     const { game } = window as any;
@@ -46,7 +55,7 @@ async function prepare(page: Page): Promise<void> {
   await attendrePret(page);
   await currenciesReady(page);
   // Leur enregistrement par le module est fini avant que cette session ne se ferme.
-  if (!(await attendreRepos(page))) throw new Error('monde pas au repos après sa préparation');
+  await atRest(page);
 
   // Une scène vide, à soi : les essais y posent leurs jetons.
   await page.evaluate(async (name) => {
