@@ -49,23 +49,63 @@ npm run typecheck
 npm run lint       # npm run format pour corriger
 npm test
 npm run test:contract   # le code d'Item Piles à la version figée
-npm run bench           # en jeu, dans l'instance de test : bench/README.md
+npm run test:e2e        # en jeu, par le service de bancs : section « Bancs »
 ```
 
 - Vite, une entrée (`src/main.ts`) ; `dist/` est le dossier du module.
 - Tests Vitest dans `tests/**/*.test.ts` ; `tests/build.test.ts` construit le module et le charge avec une doublure.
 - Textes de l'interface dans `lang/en.json` et `lang/fr.json`, mêmes clés (`tests/lang.test.ts`).
 
+## Bancs
+
+Le banc en jeu passe par le **service de bancs** du poste, avec le kit de `tests/e2e/kit/` (version dans `VERSION`). Le
+module ne lance jamais Foundry. Le guide `tests/e2e/kit/BANCS.md` dit la mise en place, la remise à zéro, l'attente de
+repos, la recette et le suivi : le lire avant de toucher au banc. Les fichiers du kit, et `module-essai/repos.mjs` qui en
+est une copie, ne se modifient pas ici ; un défaut se signale dans « Pour le pilote ».
+
+- Environnement de l'utilisateur, jamais dans le dépôt : `FOUNDRY_BANCS_JETON`. Sans lui, ou sans service : « banc en jeu
+  non disponible », sans repli : le dire dans l'issue. Foundry est sous licence : **pas en CI**.
+- Une fois : `npm ci`, puis `npx playwright install chromium`.
+- `npm run test:e2e` joue les deux mondes l'un après l'autre ; `test:e2e:stormlight` et `test:e2e:mistborn`, un seul.
+  Pendant le travail : `npm run build`, puis
+  `npx playwright test --config playwright.stormlight.config.ts --grep "<motif>"`. Avant la PR : les deux bancs complets,
+  en arrière-plan. Ne pas reconstruire `dist/` pendant qu'un banc tourne : il est lié dans l'instance.
+- Échec : `npx playwright show-trace test-results/<monde>/<essai>/trace.zip`.
+
+Dans `tests/e2e/` :
+
+| Fichier | Rôle |
+| --- | --- |
+| `merchant.spec.ts` | achat, deux objets, prix à centimes, vente par le joueur, réserve limitée |
+| `dun.spec.ts` (Stormlight), `no-dun.spec.ts` (Mistborn) | changeur de sphères et sphères dun : paiement, commission, recharge, tas ; sans la monnaie, rien ne change |
+| `amounts.spec.ts` | montants en texte : ajouter, retirer, transférer, table aléatoire (API d'Item Piles) |
+| `piles.spec.ts` | tas : création, partage et ramassage au double-clic sur le jeton |
+| `players.spec.ts` | don d'un objet, échange d'un objet contre des pièces |
+| `global-setup.ts`, `packages.ts`, `universe.ts` | réservation, Item Piles à la version visée, contrôle des modules actifs, réglages et scène |
+| `fixtures.ts`, `world.ts`, `purchase.ts`, `in-game.ts` | sessions (MJ, `Joueur`, `Joueur 2`, avec le canevas), gestes communs, outils posés dans la page |
+| `module-essai/`, `module-dun/` | modules du banc, jamais publiés : repos et remise à zéro ; monnaie `dun` à la place du Handbook (Stormlight seulement) |
+
+- Un essai part de `world` et crée ses acteurs par `create` (marqués, supprimés après lui). Il échoue sur toute erreur de
+  console d'une des trois sessions.
+- Pas d'attente fixe : `eventually`, `settle`. Le module garde ses réglages une seconde : `settingApplied` avance
+  l'horloge des pages.
+- Défaut connu et suivi : `test.fail(true, 'knownIssue #<n>')` en tête de l'essai. Il échoue sans faire échouer le banc, et
+  le banc échoue quand il se met à passer : retirer alors la marque.
+
 ## Nouvelle version d'Item Piles ou du système
 
-Contrat puis banc en jeu, avant de monter la version figée : marche à suivre dans `bench/README.md`.
+1. Contrat, sans Foundry : `ITEM_PILES_REF=<tag> npm run test:contract` (PowerShell :
+   `$env:ITEM_PILES_REF='<tag>'; npm run test:contract`).
+2. Banc en jeu avec la même variable : `ITEM_PILES_REF=<tag> npm run test:e2e`. La version du système est celle de
+   l'instance du service.
+3. Tout vert : reporter la version, le commit du tag et la somme du zip (affichée par le banc) dans
+   `tests/contract/item-piles.json`, et la version dans le tableau ci-dessus.
+4. Un échec : ouvrir une issue avec l'essai ou le test, et ne pas monter la version figée.
 
 ## Essai dans Foundry
 
-Une instance Foundry de test (Foundry 13, système 3.1.2, Item Piles et ses dépendances) est fournie à la session hors
-de ce dépôt, avec `dist/` lié comme module. Jamais les données Foundry de l'humain. Si la session n'en a pas, elle le
-dit dans l'issue au lieu de l'improviser. Un essai fait le geste réel du joueur (souris, dialogues), en MJ et en
-joueur.
+Un essai fait le geste réel du joueur (souris, dialogues), en MJ et en joueur, par un essai du banc. Une vérification par
+l'humain passe par une recette du service (`BANCS.md`). Jamais les données Foundry de l'humain.
 
 ## Contenu sous licence
 
