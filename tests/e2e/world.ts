@@ -19,6 +19,19 @@ export interface World {
 
 const pages = (world: World) => [world.gm.page, world.player.page, world.player2.page];
 
+/** Attend que toutes les monnaies soient utilisables : le module les complète après l'ouverture du monde. */
+export const currenciesReady = (page: Page) =>
+  page.waitForFunction(async () => {
+    const { game, fromUuid } = window as any;
+    const currencies: any[] = game.itempiles?.API.CURRENCIES ?? [];
+    if (!currencies.length) return false;
+    // Une sphère dun n'a pas de document : ses données sont écrites dans la monnaie.
+    const known = await Promise.all(
+      currencies.map(async ({ data }) => !!data.item?.name || !!(await fromUuid(data.uuid))),
+    );
+    return known.every(Boolean);
+  });
+
 /** Attend le repos de chaque page, puis à nouveau : ce que l'une déclenche chez l'autre est arrivé. */
 export async function settle(world: World): Promise<void> {
   for (const page of [...pages(world), ...pages(world)]) {

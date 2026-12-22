@@ -2,7 +2,7 @@
 // rendue libère le banc, même en échec.
 import type { Page } from '@playwright/test';
 import { PREFIX } from './in-game';
-import { attendrePret } from './kit/foundry.mjs';
+import { attendrePret, attendreRepos } from './kit/foundry.mjs';
 import { miseEnPlace } from './kit/mise-en-place.mjs';
 import { fetchItemPilesModule, ITEM_PILES_VERSION } from './packages';
 import {
@@ -14,6 +14,7 @@ import {
   PLAYER2,
   TEST_MODULE,
 } from './universe';
+import { currenciesReady } from './world';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
 
@@ -43,7 +44,9 @@ async function prepare(page: Page): Promise<void> {
   }, CURRENCY);
   await page.reload();
   await attendrePret(page);
-  await page.waitForFunction('game.itempiles?.API.CURRENCIES.length > 0');
+  await currenciesReady(page);
+  // Leur enregistrement par le module est fini avant que cette session ne se ferme.
+  if (!(await attendreRepos(page))) throw new Error('monde pas au repos après sa préparation');
 
   // Une scène vide, à soi : les essais y posent leurs jetons.
   await page.evaluate(async (name) => {

@@ -5,7 +5,7 @@ import { install, PREFIX, type Coin } from './in-game';
 import { creerFixtures, type SessionBanc } from './kit/fixtures.mjs';
 import { fermerFenetres } from './kit/foundry.mjs';
 import { CURRENCY, MODULE_ID, PLAYER, PLAYER2, TEST_MODULE } from './universe';
-import type { World } from './world';
+import { currenciesReady, type World } from './world';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
 
@@ -17,7 +17,7 @@ async function open(session: SessionBanc): Promise<SessionBanc> {
     const text = message.text();
     if (message.type() !== 'error' && text.startsWith(MODULE_ID)) erreurs.push(text);
   });
-  await page.waitForFunction('game.itempiles?.API.CURRENCIES.length > 0');
+  await currenciesReady(page);
   await page.evaluate(install, { prefix: PREFIX });
   // Foundry ouvre la configuration du joueur à qui arrive sans personnage : elle masque la carte.
   await fermerFenetres(page);

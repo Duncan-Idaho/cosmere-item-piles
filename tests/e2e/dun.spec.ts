@@ -329,6 +329,7 @@ test('change : stock court complété et annoncé, refusé s’il change avant l
   await setGarnet(2);
   await page.click(`${EXCHANGE} [data-action="exchange"]`);
   await page.locator('#notifications .warning').first().waitFor();
+  await page.locator(EXCHANGE).waitFor({ state: 'detached' });
   assert.deepEqual((await wallet(world, buyer)).counts, { [big.name]: 1 });
   assert.deepEqual((await wallet(world, merchant)).counts, {
     [broam.name]: 10,
