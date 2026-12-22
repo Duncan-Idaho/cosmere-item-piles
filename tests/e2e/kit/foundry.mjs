@@ -51,22 +51,46 @@ export async function quitter(session) {
   await session?.context.close();
 }
 
-/** Active les modules (MJ), recharge la page une fois et vérifie qu'ils sont actifs. */
-export async function activerModules(page, ids) {
-  const aRecharger = await page.evaluate(async (modules) => {
-    const absents = modules.filter((id) => !game.modules.get(id));
+/**
+ * Active les modules (MJ), recharge la page une fois et vérifie qu'ils sont actifs. Un module de `ids` resté inactif
+ * est une erreur ; un module de `facultatifs` (seulement) est rendu avec sa raison.
+ * @returns {Promise<{ id: string, raison: string }[]>} les modules facultatifs inactifs ou absents
+ */
+export async function activerModules(page, ids, { facultatifs = [] } = {}) {
+  const tous = [...new Set([...ids, ...facultatifs])];
+  const aRecharger = await page.evaluate(async ({ tous, facultatifs }) => {
+    const absents = tous.filter((id) => !game.modules.get(id) && !facultatifs.includes(id));
     if (absents.length) throw new Error(`modules absents de l'instance : ${absents.join(', ')}`);
-    if (modules.every((id) => game.modules.get(id).active)) return false;
+    const presents = tous.filter((id) => game.modules.get(id));
+    if (presents.every((id) => game.modules.get(id).active)) return false;
     const configuration = { ...game.settings.get('core', 'moduleConfiguration') };
-    for (const id of modules) configuration[id] = true;
+    for (const id of presents) configuration[id] = true;
     await game.settings.set('core', 'moduleConfiguration', configuration);
     return true;
-  }, ids);
-  if (!aRecharger) return;
-  await page.reload();
-  await attendrePret(page);
+  }, { tous, facultatifs });
+  if (aRecharger) {
+    await page.reload();
+    await attendrePret(page);
+  }
+  const inactifs = await modulesInactifs(page, tous);
+  const requis = inactifs.filter(({ id }) => !facultatifs.includes(id));
+  if (requis.length) throw new Error(`modules toujours inactifs : ${requis.map((m) => m.raison).join(', ')}`);
+  return inactifs;
+}
+
+/**
+ * À appeler au début d'un essai qui dépend d'un module facultatif : le fait échouer, avec la raison, si ce module n'est
+ * pas actif dans la page (au lieu d'un échec incompréhensible plus loin, ou d'un essai sauté).
+ */
+export async function exigerModule(page, id) {
+  const [inactif] = await modulesInactifs(page, [id]);
+  if (inactif) throw new Error(`module requis par l'essai inactif : ${inactif.raison}`);
+}
+
+/** Les modules de `ids` qui ne sont pas actifs, avec la raison. */
+async function modulesInactifs(page, ids) {
   // Avec ce que chacun exige et que l'instance n'a pas : c'est presque toujours la cause.
-  const inactifs = await page.evaluate((modules) => {
+  return page.evaluate((modules) => {
     const manque = ({ id, compatibility: c }, present) => {
       if (!present) return `${id} absent`;
       const trop = c?.minimum && foundry.utils.isNewerVersion(c.minimum, present.version) ? `${c.minimum} au moins`
@@ -76,17 +100,17 @@ export async function activerModules(page, ids) {
     };
     return modules.filter((id) => !game.modules.get(id)?.active).map((id) => {
       const m = game.modules.get(id);
-      const systemes = [...(m?.relationships?.systems ?? [])];
+      if (!m) return { id, raison: `${id} absent de l'instance` };
+      const systemes = [...(m.relationships?.systems ?? [])];
       // Un module peut accepter plusieurs systèmes : celui du monde compte.
       const systeme = systemes.find((s) => s.id === game.system.id);
       const causes = [
         systemes.length && !systeme ? `prévu pour ${systemes.map((s) => s.id).join(', ')}` : systeme && manque(systeme, game.system),
-        ...[...(m?.relationships?.requires ?? [])].map((r) => manque(r, r.type === 'system' ? game.system : game.modules.get(r.id))),
+        ...[...(m.relationships?.requires ?? [])].map((r) => manque(r, r.type === 'system' ? game.system : game.modules.get(r.id))),
       ].filter(Boolean);
-      return `${id} ${m?.version ?? ''}`.trim() + (causes.length ? ` (exige : ${causes.join(' ; ')})` : '');
+      return { id, raison: `${id} ${m.version ?? ''}`.trim() + (causes.length ? ` (exige : ${causes.join(' ; ')})` : '') };
     });
   }, ids);
-  if (inactifs.length) throw new Error(`modules toujours inactifs : ${inactifs.join(', ')}`);
 }
 
 /** Crée l'utilisateur s'il n'existe pas (MJ) ; rôle : PLAYER, TRUSTED, ASSISTANT ou GAMEMASTER. */
