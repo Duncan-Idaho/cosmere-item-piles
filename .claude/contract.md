@@ -25,8 +25,9 @@ visible en jeu est essayé dans une instance de test ; ce qui n'a pas pu l'être
 
 ## Fusion
 
-La session fusionne sa PR par `gh pr merge --auto` ; si GitHub refuse `--auto`, elle attend la CI
-(`gh pr checks --watch`) puis fusionne, sans `--admin`.
+La session fusionne elle-même sa PR, sans `--admin`, **après** la CI verte : `gh pr checks <n> --watch`, puis
+`gh pr merge <n> --merge`. Pas de `--auto` : `main` n'exige aucune vérification, donc `--auto` fusionnerait sans attendre
+la CI. Si la CI échoue, corriger et pousser.
 
 ## Fermeture
 
