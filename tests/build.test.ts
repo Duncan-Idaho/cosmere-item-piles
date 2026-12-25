@@ -28,6 +28,8 @@ describe('module construit', () => {
     }
 
     const manifest = JSON.parse(readFileSync(join(outDir, 'module.json'), 'utf8'));
+    // Installable en 13 et en 14 : pas de maximum.
+    expect(manifest.compatibility).toEqual({ minimum: '13', verified: '14.371' });
     expect(manifest.styles).toEqual(['styles/cosmere-item-piles.css']);
     expect(existsSync(join(outDir, manifest.styles[0]))).toBe(true);
 
