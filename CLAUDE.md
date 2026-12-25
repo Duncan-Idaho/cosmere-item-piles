@@ -10,8 +10,8 @@ conteneurs, marchands). Écrit de zéro ; l'intégration de Boxfriend (`boxfrien
 
 | Dépendance | Version | Source |
 | --- | --- | --- |
-| Foundry VTT | 13.351 (travail) ; 14 surveillée | code non public : pas de lien |
-| Système `cosmere-rpg` | 3.1.2 (minimum déclaré 3.0.0) | `the-metalworks/cosmere-rpg`, tag `release-3.1.2` |
+| Foundry VTT | 13.351 (travail) ; 14.371 essayée (`verified`) | code non public : pas de lien |
+| Système `cosmere-rpg` | 3.1.2 (minimum déclaré 3.0.0) ; en 14, le portage du service (3.2.0.1), aucune release publiée ne la déclarant | `the-metalworks/cosmere-rpg`, tag `release-3.1.2` |
 | `item-piles` | 3.3.4 (déclare 13 à 14) | `fantasycalendar/FoundryVTT-ItemPiles`, tag `3.3.4` |
 | `socketlib`, `lib-wrapper` | 1.1.4, 1.13.5.1 (requis par Item Piles) | `farling42/foundryvtt-socketlib`, `ruipin/fvtt-lib-wrapper` |
 
@@ -70,6 +70,9 @@ est une copie, ne se modifient pas ici ; un défaut se signale dans « Pour le p
   Pendant le travail : `npm run build`, puis
   `npx playwright test --config playwright.stormlight.config.ts --grep "<motif>"`. Avant la PR : les deux bancs complets,
   en arrière-plan. Ne pas reconstruire `dist/` pendant qu'un banc tourne : il est lié dans l'instance.
+- Variantes, par l'environnement : `FOUNDRY_BANCS_GENERATION=14` (Foundry 14 ; 13 sans rien) et
+  `FOUNDRY_BANCS_OFFICIEL=1` (le Handbook officiel du monde actif ; en Stormlight, à la place de `module-dun`). La
+  sortie du banc donne les versions en jeu. Avant une PR qui touche au jeu : les deux mondes, en 13 et en 14.
 - Échec : `npx playwright show-trace test-results/<monde>/<essai>/trace.zip`.
 
 Dans `tests/e2e/` :
@@ -83,7 +86,7 @@ Dans `tests/e2e/` :
 | `players.spec.ts` | don d'un objet, échange d'un objet contre des pièces |
 | `global-setup.ts`, `packages.ts`, `universe.ts` | réservation, Item Piles à la version visée, contrôle des modules actifs, réglages et scène |
 | `fixtures.ts`, `world.ts`, `purchase.ts`, `in-game.ts` | sessions (MJ, `Joueur`, `Joueur 2`, avec le canevas), gestes communs, outils posés dans la page |
-| `module-essai/`, `module-dun/` | modules du banc, jamais publiés : repos et remise à zéro ; monnaie `dun` à la place du Handbook (Stormlight seulement) |
+| `module-essai/`, `module-dun/` | modules du banc, jamais publiés : repos et remise à zéro ; monnaie `dun` à la place du Handbook (Stormlight seulement, sauf banc officiel) |
 
 - Un essai part de `world` et crée ses acteurs par `create` (marqués, supprimés après lui). Il échoue sur toute erreur de
   console d'une des trois sessions.

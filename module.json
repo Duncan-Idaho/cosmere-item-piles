@@ -4,7 +4,7 @@
   "description": "<p>Cosmere RPG integration for Item Piles: item piles, containers and merchants with the system's items and currencies.</p><p><strong>AI notice:</strong> this module is written by an AI (Claude), under human direction.</p>",
   "version": "0.0.0",
   "authors": [{ "name": "Edouard Paumier" }],
-  "compatibility": { "minimum": "13", "verified": "13.351", "maximum": "13" },
+  "compatibility": { "minimum": "13", "verified": "14.371" },
   "relationships": {
     "systems": [{ "id": "cosmere-rpg", "type": "system", "compatibility": { "minimum": "3.0.0" } }],
     "requires": [{ "id": "item-piles", "type": "module", "compatibility": { "minimum": "3.3.4" } }]

@@ -8,8 +8,11 @@ import { fetchItemPilesModule, ITEM_PILES_VERSION } from './packages';
 import {
   CURRENCY,
   DUN_MODULE,
+  GENERATION,
+  HANDBOOK,
   MISTBORN,
   MODULE_ID,
+  OFFICIAL,
   PLAYER,
   PLAYER2,
   TEST_MODULE,
@@ -18,14 +21,45 @@ import { currenciesCarryData, currenciesReady } from './world';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- globales de Foundry dans la page. */
 
-const benchModules = [TEST_MODULE, ...(MISTBORN ? [] : [DUN_MODULE])];
+// La doublure de la monnaie dun, sauf quand le Handbook officiel la déclare lui-même.
+const dunStandIn = !MISTBORN && !OFFICIAL;
+const benchModules = [
+  TEST_MODULE,
+  ...(dunStandIn ? [DUN_MODULE] : []),
+  ...(OFFICIAL ? [HANDBOOK] : []),
+];
 const modules = ['socketlib', 'lib-wrapper', 'item-piles', ...benchModules];
 
 async function atRest(page: Page): Promise<void> {
   if (!(await attendreRepos(page))) throw new Error('page pas au repos pendant la préparation');
 }
 
+/** La génération demandée est bien servie ; les versions en jeu sont écrites dans la sortie du banc. */
+async function checkVersions(page: Page): Promise<void> {
+  const {
+    foundry,
+    system,
+    modules: installed,
+  } = await page.evaluate(() => {
+    const { game } = window as any;
+    return {
+      foundry: game.version as string,
+      system: game.system.version as string,
+      modules: [...game.modules.values()].map(
+        (m: any) => `${m.id} ${m.version}${m.active ? ' (actif)' : ''}`,
+      ),
+    };
+  });
+  console.log(`[banc] Foundry ${foundry}, cosmere-rpg ${system}`);
+  console.log(`[banc] modules : ${modules.join(', ')}`);
+  console.log(`[banc] installés : ${installed.join(', ')}`);
+  if (foundry.split('.')[0] !== GENERATION) {
+    throw new Error(`Foundry ${foundry} servi, génération ${GENERATION} demandée`);
+  }
+}
+
 async function prepare(page: Page): Promise<void> {
+  await checkVersions(page);
   // Rien d'autre d'actif (un Handbook déclarerait sa propre monnaie dun), et la version visée d'Item Piles.
   const active = await page.evaluate(() =>
     [...(window as any).game.modules.values()]
@@ -78,11 +112,12 @@ export default async function globalSetup() {
   const itemPiles = await fetchItemPilesModule();
   return miseEnPlace({
     module: MODULE_ID,
+    generation: GENERATION,
     liens: [
       'dist',
       itemPiles,
       'tests/e2e/module-essai',
-      ...(MISTBORN ? [] : ['tests/e2e/module-dun']),
+      ...(dunStandIn ? ['tests/e2e/module-dun'] : []),
     ],
     modules,
     joueurs: [PLAYER, PLAYER2],

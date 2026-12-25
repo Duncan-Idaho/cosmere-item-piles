@@ -15,7 +15,7 @@ Written from scratch for Cosmere RPG 3.x. Inspired by
 [ItemPiles for Cosmere RPG](https://github.com/boxfriend/ItemPiles-Cosmere-Rpg) by Boxfriend (MIT), which targets the
 2.x system. Use one or the other, not both.
 
-Work in progress. The first version (Foundry 13, system 3.x), tried in a test instance, does this:
+Work in progress. The module (Foundry 13 and 14, system 3.x), tried in a test instance, does this:
 
 - item piles accept only physical items (weapons, armor, equipment, loot), taken from the system rather than a fixed
   list;
@@ -47,7 +47,11 @@ Work in progress. The first version (Foundry 13, system 3.x), tried in a test in
     can leave dun spheres alone;
 - opening a pile from the sidebar shows the Item Piles window instead of the actor sheet.
 
-Foundry 14 follows once the system supports it.
+### Foundry 14
+
+The module installs on Foundry 13 and 14. It was tried on Foundry 14.371 with a port of the system to Foundry 14
+(3.2.0.1), with and without the official handbooks. No published release of the system declares Foundry 14 yet (3.2.0
+stops at 13): until one does, Foundry 14 is of no use to most players.
 
 ## Installation
 
