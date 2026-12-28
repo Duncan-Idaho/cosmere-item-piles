@@ -6,6 +6,7 @@ import {
   create,
   doubleClickToken,
   eventually,
+  openFromDirectory,
   place,
   quantityOf,
   setCharacter,
@@ -55,6 +56,24 @@ test('tas : création avec des pièces, contenu lisible', async ({ world }) => {
     };
   }, pile);
   assert.deepEqual(listed, { pile: true, coins: [6], items: ['Banc auto butin'] });
+});
+
+test('tas : ouvert depuis le répertoire, son interface seule', async ({ world }) => {
+  const { pile } = await scene(world);
+  const { page } = world.gm;
+  await openFromDirectory(page, pile);
+  await page.locator(PILE).waitFor();
+  assert.equal(await page.locator(PILE).count(), 1);
+  const sheetRendered = () =>
+    page.evaluate((id) => (window as any).game.actors.get(id).sheet.rendered as boolean, pile);
+  assert.equal(await sheetRendered(), false);
+  // La vraie feuille reste accessible à qui la demande, comme le font les fenêtres d'Item Piles.
+  await page.evaluate(
+    (id) =>
+      (window as any).game.actors.get(id).sheet.render({ force: true, bypassItemPiles: true }),
+    pile,
+  );
+  await eventually(async () => assert.equal(await sheetRendered(), true));
 });
 
 test('tas : partage entre deux joueurs, à la souris', async ({ world }) => {

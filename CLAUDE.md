@@ -12,7 +12,7 @@ conteneurs, marchands). Écrit de zéro ; l'intégration de Boxfriend (`boxfrien
 | --- | --- | --- |
 | Foundry VTT | 13.351 (travail) ; 14.371 essayée (`verified`) | code non public : pas de lien |
 | Système `cosmere-rpg` | 3.1.2 (minimum déclaré 3.0.0) ; en 14, le portage du service (3.2.0.1), aucune release publiée ne la déclarant | `the-metalworks/cosmere-rpg`, tag `release-3.1.2` |
-| `item-piles` | 3.3.4 (déclare 13 à 14) | `fantasycalendar/FoundryVTT-ItemPiles`, tag `3.3.4` |
+| `item-piles` | 3.4.0 (déclare 13 à 14) ; minimum déclaré 3.3.4 | `fantasycalendar/FoundryVTT-ItemPiles`, tag `3.4.0` |
 | `socketlib`, `lib-wrapper` | 1.1.4, 1.13.5.1 (requis par Item Piles) | `farling42/foundryvtt-socketlib`, `ruipin/fvtt-lib-wrapper` |
 
 Lire le code d'une dépendance à son tag (clone en lecture seule hors du dépôt), jamais sa branche principale.
@@ -34,9 +34,11 @@ Lire le code d'une dépendance à son tag (clone en lecture seule hors du dépô
 - Feuilles d'acteur du système 3.x : **AppV2** (`ActorSheetV2`, `src/system/applications/actor/base.ts`), déjà en
   Foundry 13 : `render(options)`, pas `render(force, options)` ni `_state`.
 - Item Piles : n'utiliser que son API publique (`game.itempiles.API.addSystemIntegration`, hook `item-piles-ready`,
-  paramètres documentés dans `src/API/api.js`). Il saute lui-même les feuilles AppV2 dans son interception de
-  `render` (`src/libwrapper.js`) ; le double-clic sur un jeton de tas passe par le jeton. Il stocke tout (drapeaux,
-  réglages) dans son propre espace et réapplique les valeurs par défaut d'une intégration quand sa `VERSION` augmente.
+  paramètres documentés dans `src/API/api.js`). Il intercepte lui-même le `render` des feuilles d'acteur, AppV2
+  comprises (`src/libwrapper.js`) : le module n'en enveloppe aucune (avant 3.4.0, il lit mal
+  `render({ bypassItemPiles: true })` et rouvre l'interface d'un tas) ; le double-clic sur un jeton de tas passe par le
+  jeton. Il stocke tout (drapeaux, réglages) dans son propre espace et réapplique les valeurs par défaut d'une
+  intégration quand sa `VERSION` augmente.
 - Foundry 13 est la version de travail ; rien qui casse en 14 : pas d'AppV1 nouvelle, pas de jQuery dans les hooks de
   rendu, éléments DOM natifs.
 
