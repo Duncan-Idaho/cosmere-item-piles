@@ -16,6 +16,9 @@
 //   suivreHooks();
 // Essai : await attendreRepos(mj.page)   (foundry.mjs). La remise à zéro du kit oublie ce qui reste en attente.
 //
+// Foundry attrape l'erreur d'une écoute et l'annonce sans sa pile d'origine (gardée dans `cause`) : le suivi la redit
+// dans la console, pour que le banc voie quel module a échoué.
+//
 // Ce qui n'est pas suivi : les minuteries, les animations et les `fetch` d'un travail non rendu, un dialogue qu'il
 // laisse ouvert, et ce qu'un autre client fait en recevant le changement.
 
@@ -61,31 +64,42 @@ export function suivreHooks(hooks = globalThis.Hooks, { signaler } = {}) {
       return resultat;
     };
     enveloppe[ORIGINE] = fn;
+    // Foundry nomme la fonction inscrite dans son message d'erreur.
+    Object.defineProperty(enveloppe, 'name', { value: fn.name, configurable: true });
     return enveloppe;
   };
 
   for (const inscrits of Object.values(hooks.events)) {
     for (const inscrit of inscrits) inscrit.fn = envelopper(inscrit.fn);
   }
-  const on = hooks.on.bind(hooks);
-  const off = hooks.off.bind(hooks);
-  hooks.on = (nom, fn, options) => on(nom, envelopper(fn), options);
+  // Les méthodes remplacées passent à l'origine le `this` de l'appel : détachées (`const { on } = Hooks`), elles
+  // échouent au banc comme en jeu. Ni fonction fléchée ni `bind` ici.
+  const { on, off } = hooks;
+  on.call(hooks, 'error', (lieu, erreur) => {
+    const pile = lieu === 'Hooks.#call' ? erreur?.cause?.stack : null;
+    if (pile) console.error(`[banc] origine de l'erreur d'une écoute : ${pile}`);
+  });
+  hooks.on = function (nom, fn, options) {
+    return on.call(this, nom, envelopper(fn), options);
+  };
   // Foundry compare la fonction inscrite : la fonction d'origine doit retrouver son enveloppe.
-  hooks.off = (nom, fn) => {
+  hooks.off = function (nom, fn) {
     if (typeof fn === 'function') {
       const inscrit = hooks.events[nom]?.find((e) => e.fn === fn || e.fn[ORIGINE] === fn);
-      if (inscrit) return off(nom, inscrit.id);
+      if (inscrit) return off.call(this, nom, inscrit.id);
     }
-    return off(nom, fn);
+    return off.call(this, nom, fn);
   };
 
   const suivreDemandes = () => {
     const socket = globalThis.game?.socket;
     if (emettre || typeof socket?.emit !== 'function') return;
-    emettre = socket.emit.bind(socket);
-    socket.emit = (evenement, ...args) => {
+    const { emit } = socket;
+    // Pour les allers-retours du suivi lui-même.
+    emettre = emit.bind(socket);
+    socket.emit = function (evenement, ...args) {
       const reponse = args.at(-1);
-      if (typeof reponse !== 'function') return emettre(evenement, ...args);
+      if (typeof reponse !== 'function') return emit.call(this, evenement, ...args);
       let repondue;
       const demande = new Promise((r) => { repondue = r; });
       const recevoir = function (...recu) {
@@ -97,7 +111,13 @@ export function suivreHooks(hooks = globalThis.Hooks, { signaler } = {}) {
       args[args.length - 1] = Object.assign(recevoir, reponse);
       enCours.add(demande);
       parties++;
-      return emettre(evenement, ...args);
+      try {
+        return emit.call(this, evenement, ...args);
+      } catch (e) {
+        // Pas partie (appel détaché) : aucune réponse à attendre.
+        enCours.delete(demande);
+        throw e;
+      }
     };
   };
   // La connexion existe avant `init`, mais pas encore quand les scripts des modules se chargent.
