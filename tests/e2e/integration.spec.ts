@@ -1,4 +1,5 @@
 // L'intégration appliquée par Item Piles : après une hausse de sa version, ses défauts réécrivent les monnaies.
+import assert from 'node:assert/strict';
 import { install, PREFIX } from './in-game';
 import { fermerFenetres, attendrePret } from './kit/foundry.mjs';
 import { expect, test } from './fixtures';
@@ -27,4 +28,12 @@ test('intégration plus récente : les monnaies gardent leurs données, sans rec
   await settle(world);
   const dun = await currenciesCarryData(page);
   expect(dun > 0).toBe(!MISTBORN);
+});
+
+test('porte-monnaie d’Item Piles : aucun type d’objet n’en est un', async ({ world }) => {
+  // Item Piles 3.4.0 : des objets qui contiennent de la monnaie ; le système Cosmere n'en a pas.
+  const holders = await world.gm.page.evaluate(
+    () => ((window as any).game.itempiles.API.CURRENCY_HOLDERS ?? []) as unknown[],
+  );
+  assert.deepEqual(holders, []);
 });

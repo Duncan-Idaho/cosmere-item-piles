@@ -38,6 +38,24 @@ const mergeObject = (target: Record<string, unknown>, source: Record<string, unk
   return target;
 };
 
+/** Les clés de `changed` dont la valeur diffère d'`original`, comme `foundry.utils.diffObject`. */
+const diffObject = (original: Record<string, unknown>, changed: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(changed).filter(
+      ([key, value]) => JSON.stringify(original[key]) !== JSON.stringify(value),
+    ),
+  );
+
+// Foundry ajoute `filter` aux ensembles ; Item Piles s'en sert.
+if (!('filter' in Set.prototype)) {
+  Object.defineProperty(Set.prototype, 'filter', {
+    configurable: true,
+    value<T>(this: Set<T>, test: (value: T) => boolean): Set<T> {
+      return new Set([...this].filter(test));
+    },
+  });
+}
+
 export class FakeItem {
   id: string;
   uuid: string;
@@ -107,27 +125,38 @@ export function createWorld(currencyId: 'spheres' | 'boxings' = 'spheres', { dun
     ITEM_PRICE_ATTRIBUTE: integration.ITEM_PRICE_ATTRIBUTE,
     QUANTITY_FOR_PRICE_ATTRIBUTE: 'flags.item-piles.system.quantityForPrice',
   };
-  const settings: Record<string, unknown> = { currencyDecimalDigits: 0.00001 };
+  const settings: Record<string, unknown> = {
+    currencyDecimalDigits: 0.00001,
+    unstackableItemTypes: [],
+  };
 
+  // Ce que les modèles de données disent d'un objet : les types qui ont une quantité s'empilent.
+  const dataModel = { schema: { getInitialValue: () => ({ system: undefined, quantity: 1 }) } };
+  vi.stubGlobal('CONFIG', { Item: { dataModels: { loot: dataModel, equipment: dataModel } } });
   vi.stubGlobal('Actor', FakeActor);
   vi.stubGlobal('Item', FakeItem);
   vi.stubGlobal('game', {
+    system: { id: 'cosmere-rpg' },
     itempiles: { API },
     i18n: { localize: (key: string) => key },
     settings: { get: (_: string, key: string) => settings[key] ?? null },
     actors: new Map(),
     user: { isGM: true },
   });
+  let randoms = 0;
   vi.stubGlobal('foundry', {
+    data: {}, // Sans `operators`, comme Foundry 13.
+    abstract: { Document: class {} },
     utils: {
       deepClone: clone,
       getProperty,
       setProperty,
       hasProperty: (object: unknown, path: string) => getProperty(object, path) !== undefined,
       mergeObject,
+      diffObject,
       isEmpty: (object: object) => !Object.keys(object ?? {}).length,
       fromUuidSync: () => undefined,
-      randomID: () => 'id',
+      randomID: () => `id${randoms++}`,
       debounce: () => () => {},
     },
   });

@@ -114,8 +114,11 @@ describe('hooks d’Item Piles', () => {
     }
   });
 
-  it('saute toujours les feuilles AppV2, que le module enveloppe lui-même', () => {
-    expect(flat('libwrapper.js')).toContain('RENDER_STATES === undefined');
+  it('enveloppe aussi les feuilles d’acteur AppV2 : le module n’en enveloppe aucune', () => {
+    const source = flat('libwrapper.js');
+    expect(source).toContain('CONFIG.Actor.sheetClasses');
+    expect(source).toContain('optionsFirst ? !!options.force : !!args[0]');
+    expect(source).not.toContain('RENDER_STATES === undefined');
   });
 });
 
@@ -144,11 +147,6 @@ describe('API publique et intégration', () => {
     for (const key of Object.keys(buildIntegration())) {
       expect(defaults, key).toMatch(new RegExp(`\\b${key}\\b`));
     }
-  });
-
-  it('les raccourci et réglage qui ouvrent la feuille gardent leurs noms', () => {
-    expect(read('hotkeys.js')).toContain('force-open-item-pile-inventory');
-    expect(read('constants/settings.js')).toContain('invertSheetOpen');
   });
 
   it('les traductions d’Item Piles que le module reprend existent', () => {

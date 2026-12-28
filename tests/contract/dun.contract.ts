@@ -50,7 +50,8 @@ async function applied(actor: FakeActor, entries: CurrencyEntry[], remove = fals
       remove,
     });
   }
-  return { updated: transaction.itemsToUpdate, created: transaction.itemsToCreate };
+  const { itemsToUpdate, itemsToCreate } = transaction.prepareItemChanges();
+  return { updated: itemsToUpdate, created: itemsToCreate };
 }
 
 describe('chargées et dun de même nom', () => {
