@@ -63,7 +63,7 @@ npm run test:e2e        # en jeu, par le service de bancs : section « Bancs »
 Le banc en jeu passe par le **service de bancs** du poste, avec le kit de `tests/e2e/kit/` (version dans `VERSION`). Le
 module ne lance jamais Foundry. Le guide `tests/e2e/kit/BANCS.md` dit la mise en place, la remise à zéro, l'attente de
 repos, la recette et le suivi : le lire avant de toucher au banc. Les fichiers du kit, et `module-essai/repos.mjs` qui en
-est une copie, ne se modifient pas ici ; un défaut se signale dans « Pour le pilote ».
+est une copie, ne se modifient pas ici ; un défaut se signale par l'outil `remonter`.
 
 - Environnement de l'utilisateur, jamais dans le dépôt : `FOUNDRY_BANCS_JETON`. Sans lui, ou sans service : « banc en jeu
   non disponible », sans repli : le dire dans l'issue. Foundry est sous licence : **pas en CI**.
