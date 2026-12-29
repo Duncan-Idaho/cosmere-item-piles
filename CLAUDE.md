@@ -86,6 +86,8 @@ Dans `tests/e2e/` :
 | `amounts.spec.ts` | montants en texte : ajouter, retirer, transférer, table aléatoire (API d'Item Piles) |
 | `piles.spec.ts` | tas : création, partage et ramassage au double-clic sur le jeton |
 | `players.spec.ts` | don d'un objet, échange d'un objet contre des pièces |
+| `integration.spec.ts` | défauts d'Item Piles réappliqués, porte-monnaie |
+| `startup.spec.ts` | démarrage sans le module d'essai ; remise à zéro de la vue et de la vision |
 | `global-setup.ts`, `packages.ts`, `universe.ts` | réservation, Item Piles à la version visée, contrôle des modules actifs, réglages et scène |
 | `fixtures.ts`, `world.ts`, `purchase.ts`, `in-game.ts` | sessions (MJ, `Joueur`, `Joueur 2`, avec le canevas), gestes communs, outils posés dans la page |
 | `module-essai/`, `module-dun/` | modules du banc, jamais publiés : repos et remise à zéro ; monnaie `dun` à la place du Handbook (Stormlight seulement, sauf banc officiel) |
