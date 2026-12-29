@@ -62,6 +62,12 @@ export async function activerModules(page, ids, { facultatifs = [] } = {}) {
     const absents = tous.filter((id) => !game.modules.get(id) && !facultatifs.includes(id));
     if (absents.length) throw new Error(`modules absents de l'instance : ${absents.join(', ')}`);
     const presents = tous.filter((id) => game.modules.get(id));
+    // Avec ce qu'ils exigent et que l'instance a (le socle d'un module, par exemple) : sans lui, il ne fait rien.
+    for (const id of presents) {
+      for (const r of game.modules.get(id).relationships?.requires ?? []) {
+        if (r.type !== 'system' && game.modules.get(r.id) && !presents.includes(r.id)) presents.push(r.id);
+      }
+    }
     if (presents.every((id) => game.modules.get(id).active)) return false;
     const configuration = { ...game.settings.get('core', 'moduleConfiguration') };
     for (const id of presents) configuration[id] = true;

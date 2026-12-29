@@ -25,6 +25,21 @@ contenu (plusieurs minutes, jusqu'à une heure au pire) ; les suivants partent a
 version en jeu si l'essai en dépend : `game.system.version`. Deux versions se comparent par deux lancements ; une recette
 par version se demande avec la même fiche (chacune a son verdict).
 
+### Dépendances servies par l'instance
+
+L'instance a déjà les modules du manifeste du service, dont **Cosmere Advanced Encounters, le fork**
+(identifiant `cosmere-advanced-encounters`, titre « Cosmere Advanced Encounters (fork) ») et son socle
+**Cosmere Enhanced System** (`cosmere-enhanced-system`). Ne pas les télécharger : les nommer dans `modules`.
+
+- Les deux sont à leur dernière release (ni pré-version), relevée une fois par jour. Une release qui ne peut pas
+  s'activer avec le système de l'instance est remplacée par une version antérieure connue du service.
+- La version servie s'écrit dans la sortie du banc (`[banc] modules actifs : …`) et se lit en jeu :
+  `game.modules.get('cosmere-advanced-encounters').version`. La contrôler dans `preparer` si l'essai en exige une.
+- Un module activé entraîne ceux qu'il exige (`relationships.requires`) et que l'instance a.
+- **Autre chose que ce qui est servi** (l'original `posadist-revolution/cosmere-advanced-encounters`, une pré-version,
+  une branche) : le télécharger ou le construire dans un dossier ignoré de git et le donner dans `liens`. Un dossier lié
+  remplace le module servi de même identifiant.
+
 ### Quand un essai e2e est justifié
 
 Un essai e2e coûte une place (un Foundry et un navigateur, de 0,5 à 2,5 Go selon le banc) et des secondes par geste. Il est justifié
@@ -93,8 +108,49 @@ export default miseEnPlace({
 Avec le canevas (`creerFixtures({ canvas: true })`), Foundry mesure aussi un coût de déplacement, qu'une session sans
 canevas ne voit pas : un essai peut changer de résultat en passant de l'un à l'autre.
 
+La session de `preparer`, elle, est **toujours sans canevas** : `canvas.draw` y échoue (« You may not call Canvas#draw
+before Canvas#initialize »), alors que le même code passe dans un essai avec canevas. Ce qui demande le canevas se fait
+dans l'essai.
+
 Un gestionnaire peut rester en attente pendant `preparer` (le dialogue d'accueil d'un module, par exemple) : le repos ne
 vient alors jamais. `oublierAttentes(page)` avant le geste à suivre.
+
+**Le monde que `preparer` trouve.**
+
+- Il s'ouvre **en pause** (Foundry 13 et 14) : un joueur ne peut alors pas déplacer son jeton.
+  `await game.togglePause(false, { broadcast: true })`.
+- Un joueur **sans personnage attitré** reçoit la fenêtre de configuration de Foundry à sa première entrée : lui en
+  attribuer un (`await game.users.getName('Joueur').update({ character: acteur.id })`).
+- `preparer` peut finir avant ce qu'un module lance par minuterie après `ready` (Item Piles : 600 ms) : ce travail se
+  rejoue alors dans la première session du banc. Attendre un état qui prouve qu'il est fini.
+
+**Dossiers liés : des jonctions, pas des copies.** Ce que Foundry écrit dans un dossier de `liens` s'écrit dans le dépôt.
+Dès que le module a un compendium, deux bancs lancés ensemble sur le même `dist/` se gênent (verrous LevelDB), et
+Foundry 14 convertit sur place les compendiums d'un module d'avant. Lier alors une copie par lancement. Donner à la
+copie un vrai numéro de version : en `0.0.0`, les modules qui exigent une version minimale de celui-ci restent inactifs.
+
+```js
+import { cpSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const copie = path.join(mkdtempSync(path.join(tmpdir(), 'banc-')), 'dist');
+cpSync('dist', copie, { recursive: true });
+// miseEnPlace({ ..., liens: [copie, 'tests/e2e/module-essais'] })
+```
+
+**Aller plus vite** (bancs qui comparent des captures ou convertissent beaucoup). Chronométrer d'abord chaque étape,
+puis n'agir que sur la plus lente. Pistes relevées par un module, à mesurer chez soi :
+
+- arguments de Chromium `--disable-frame-rate-limit --disable-gpu-vsync` ;
+- transitions raccourcies par `page.addStyleTag` : `* { transition-duration: 1ms !important; }` (à reposer après un
+  rechargement). Pas `transition: none` : Foundry attend la fin des transitions de ses fenêtres, qui ne vient alors que
+  par son délai de secours d'une seconde, et un code qui l'attend sans délai reste bloqué ;
+- captures comparées au pixel : `--disable-gpu-rasterization` à la place de `--enable-gpu-rasterization` (ci-dessus). La
+  rastérisation sur la carte pour un banc qui **joue** avec le canevas, en logiciel pour un banc qui **compare** des
+  images ;
+- `Page.captureScreenshot` (session CDP) est plus rapide que `page.screenshot`, mais ne fige pas les animations
+  (`animations: 'disabled'` n'a pas d'équivalent).
 
 **Modules facultatifs.** Un module de `module` ou `modules` resté inactif arrête le banc. S'il ne sert qu'à quelques
 essais (contenu officiel pas encore compatible avec le système de l'instance, par exemple), le mettre dans
@@ -118,8 +174,12 @@ test('le livre officiel a son bouton', async ({ mj }) => {
 
 - Un dossier lié prend la place du module installé de même identifiant dans l'instance (la doublure d'un module payant,
   par exemple). Vérifier en jeu que c'est bien lui, par son titre ou sa version, et échouer sinon.
-- La version d'une dépendance dans l'instance peut ne pas être sa dernière release. Si le banc en vise une précise, la
+- La version d'une dépendance dans l'instance n'est pas forcément celle attendue. Si le banc en vise une précise, la
   télécharger **avant** la réservation (somme vérifiée, dans un dossier ignoré de git), la lier, et contrôler sa version.
+  La prendre par son adresse de publication (`…/releases/download/<version>/<fichier>`) et la garder d'un banc à
+  l'autre : chercher « la dernière » par l'API de GitHub épuise son quota anonyme (60 requêtes par heure), et une release
+  toute neuve peut rester un moment sans ses fichiers. Sous Windows, extraire un zip avec
+  `%SystemRoot%\System32\tar.exe` : le `tar` de Git Bash ne les lit pas.
 
 ```js
 preparer: async (page) => {
@@ -207,6 +267,10 @@ export function nouvellesErreurs(session) {
 }
 ```
 
+Avec le suivi de `repos.mjs` (« Attente de repos »), l'erreur d'une écoute de hook est suivie d'une seconde entrée,
+`[banc] origine de l'erreur d'une écoute : …`, avec la pile d'origine : Foundry ne l'affiche pas dans la sienne, et un
+contrôle qui cherche l'identifiant du module dans la console ne la verrait pas.
+
 La marque ne sert qu'à la **présence** : la remise à zéro supprime tout document qui en porte une. Quand les documents
 sont créés dans des aides qui tournent dans la page, une marque constante suffit ; la marque propre à l'essai
 (`marque`) n'est utile que pour distinguer des essais.
@@ -247,6 +311,9 @@ async function remiseAZero() {
 De même pour ce que les essais changent d'autre : objets modifiés ou supprimés, effets, jetons (position, disposition),
 réglages du module, pause.
 
+**La scène aussi.** Un essai qui change la vision des jetons ou de la scène, ou le zoom et la position de la vue, en
+fait échouer un suivant si `remiseAZero()` ne les rend pas.
+
 **Ce qui reste dans les pages.** Elles ne sont pas rechargées : une fonction remplacée (`Math.random`, une méthode
 doublée) ou un gestionnaire de hook retiré par un essai le reste pour les suivants. L'état en mémoire des modules tiers reste aussi (un tiroir ouvert, un jeton pris) : `remiseAZero()` le remet. L'essai
 remet ce qu'il a remplacé dans un `finally` (ou une fixture), ou recharge la page (`page.reload()` puis `attendrePret(page)`). `repos.mjs` enveloppe les gestionnaires :
@@ -271,6 +338,14 @@ try {
 }
 ```
 
+**Ce que la remise à zéro ne ferme pas.** La boîte d'un éditeur ProseMirror (lien, image, tableau :
+`dialog.menu-dialog.prosemirror`) n'est pas une fenêtre de Foundry : restée ouverte, elle intercepte les clics des
+essais suivants. La retirer dans `remiseAZero()` du module d'essai :
+
+```js
+document.querySelectorAll('dialog.menu-dialog').forEach((boite) => boite.remove());
+```
+
 ### Liste de modules variable
 
 Changer les modules actifs demande un rechargement, et chaque page garde son ancienne liste tant qu'elle n'est pas
@@ -287,6 +362,16 @@ rechargée. Si des essais demandent des listes différentes :
 Pas de `waitForTimeout` ni de `sleep` : une attente fixe est trop courte sur un poste chargé et trop longue le reste
 du temps. On attend un **état** : assertion qui réessaie (`expect(...).toBeVisible()`), `page.waitForFunction`,
 `expect.poll`.
+
+**Pas de fonction `async` dans `page.waitForFunction`** : la promesse rendue compte pour vraie, l'attente s'arrête au
+premier appel, même si elle se résout à `false`. Pour une condition asynchrone, `expect.poll` et `page.evaluate` :
+
+```js
+await expect.poll(() => page.evaluate(async () => (await game.packs.get('mon-module.objets').getIndex()).size)).toBe(3);
+```
+
+Attendre l'état **final** : pendant une migration, un numéro de format attendu en dur peut passer sur une valeur
+intermédiaire. Attendre ce qui marque la fin de la migration, puis contrôler le numéro.
 
 Un banc qui va plus vite découvre des courses. Les cas connus :
 
@@ -305,7 +390,27 @@ Un banc qui va plus vite découvre des courses. Les cas connus :
   l'ancien. Une fiche aussi : en train de se fermer, elle compte encore comme visible ;
 - fiche rouverte : elle revient sur son dernier onglet. Pour une fiche neuve, `actor._sheet = null` une fois l'ancienne
   fermée (dans `remiseAZero()`, par exemple), ou choisir l'onglet dans l'essai ;
+- bouton « prendre son tour » du suivi des combats (système Cosmere) : survolé, il tourne sans fin et n'est plus
+  « stable » pour Playwright ; écarter la souris après le clic (`page.mouse.move(0, 0)`) ;
+- menu d'en-tête d'une fiche, Foundry 14 : ses entrées (`.context-item`) sont hors de la fiche et sans `data-action` ;
+  les viser par leur texte. Un clic pendant que le menu se place peut se perdre : vérifier son effet ;
 - « rien ne se passe » : attendre le repos de la page (ci-dessous).
+
+### Gestes et sessions : ce qui surprend
+
+- Flèches du clavier, Foundry 14 : elles déplacent la **vue**, pas le jeton. Le jeton sélectionné se déplace par
+  `KeyW`, `KeyA`, `KeyS`, `KeyD` (qui valent aussi en 13).
+- Foundry 14, session **sans canevas** : `game.combat` reste vide alors qu'un combat est actif. Lire
+  `game.combats.find((c) => c.isActive)`, ou ouvrir la session avec le canevas.
+- Foundry 14 : `game.socket.emit('world', …)` répété trop vite répond `{ retryAfter }` (en millisecondes) au lieu des
+  données du monde : attendre ce délai et redemander.
+- Journal de chat (Foundry 13 et 14) : après des suppressions de messages dans le désordre, une carte peut figurer
+  **deux fois** dans `#chat`, et `updateMessage` ne redessine que la première copie. Désigner celle-là (`.first()`).
+- Marqueur de tour : `CONFIG.Combat.settings.turnMarker.enabled` s'est trouvé à `false` dans certaines instances (de
+  façon intermittente, vu en Foundry 14, cause non cherchée). Un essai qui en dépend l'active lui-même.
+- Foundry 14, fenêtre des réglages (système Cosmere) : le premier « Enregistrer » peut demander de recharger sans que
+  rien ait changé (`cosmere-rpg.applyButtonsTo` passe de `0` à `"0"`) : répondre « Non ». La valeur ainsi écrite laisse
+  les boutons des cartes sans cible : la remettre à `0`.
 
 ### Attente de repos
 
@@ -315,7 +420,10 @@ ni gestionnaire ni demande en attente pendant deux allers-retours de suite avec 
 rendu (`void travail()` dans un gestionnaire, le clic « utiliser » du système) est donc attendu par ses demandes, et ce
 que le serveur avait déjà diffusé à cette page est arrivé. Il se charge dans la page, par le **module d'essai** : Foundry ne sert que
 les dossiers liés dans l'instance, on **copie donc `repos.mjs` tel quel dans le dossier du module d'essai** (à
-rediffuser avec le kit), et on l'appelle dès son chargement, avant tout `Hooks.on` du module d'essai :
+rediffuser avec le kit), et on l'appelle dès son chargement, avant tout `Hooks.on` du module d'essai. Les méthodes
+qu'il remplace (`Hooks.on`, `Hooks.off`, `game.socket.emit`) transmettent le `this` de l'appel : appelées détachées,
+elles se comportent au banc comme en jeu (`const { on } = Hooks` échoue).
+
 
 ```js
 // module d'essai, premier script de module.json « esmodules »
@@ -354,6 +462,42 @@ export async function attendreMinuterie(page, delaiDuModule) {
   expect(await attendreRepos(page)).toBe(true);
 }
 ```
+
+### Démarrage sans le module d'essai
+
+Le module d'essai change la page : il se charge avec le module essayé, pose le suivi de `repos.mjs`, appelle l'API.
+Chez l'utilisateur, rien de cela n'existe, et un banc tout vert ne dit pas que le module démarre seul. **Chaque module
+garde un essai qui le démarre sans le module d'essai** : le désactiver, recharger, voir ce que le module fait au
+démarrage, ne relever aucune erreur, puis le réactiver, même en échec.
+
+```js
+import { test, expect } from './fixtures.mjs';
+import { attendrePret } from './kit/foundry.mjs';
+
+test('le module démarre sans le module d\'essai', async ({ mj }) => {
+  const activerEssais = async (actif) => {
+    await mj.page.evaluate(async (actif) => {
+      const configuration = { ...game.settings.get('core', 'moduleConfiguration'), 'mon-module-essais': actif };
+      await game.settings.set('core', 'moduleConfiguration', configuration);
+    }, actif);
+    await mj.page.reload();
+    await attendrePret(mj.page);
+  };
+  const avant = mj.erreurs.length;
+  try {
+    await activerEssais(false);
+    expect(await mj.page.evaluate(() => game.modules.get('mon-module-essais').active)).toBe(false);
+    // Un effet visible du démarrage du module (bouton, réglage, API) : « prêt » ne dit pas qu'il a réussi.
+    await expect.poll(() => mj.page.evaluate(() => !!game.modules.get('mon-module').api)).toBe(true);
+    expect(mj.erreurs.slice(avant)).toEqual([]);
+  } finally {
+    await activerEssais(true);
+  }
+});
+```
+
+Seule la page rechargée prend la nouvelle liste (« Liste de modules variable ») : les autres sessions gardent le module
+d'essai. Un module qui fait quelque chose de propre au joueur au démarrage ajoute le même contrôle chez `joueur`.
 
 ### Essais en série dans un monde
 
@@ -431,6 +575,9 @@ change pas la recette.
 node tests/e2e/recette.mjs <fiche.json>
 ```
 
+Module en TypeScript : si le script de recette importe des sources du module (un `preparer` commun avec les bancs, par
+exemple), le lancer par un outil comme `tsx` (`npx tsx tests/e2e/recette.ts <fiche.json>`).
+
 - **La lancer en arrière-plan** : l'humain répond quand il veut. La session continue autre chose ou finit son tour ;
   elle ne reste pas à attendre au premier plan. Lui dire qu'une recette l'attend, avec son titre.
 - **La relancer avec la même fiche** ne crée pas d'autre recette : elle retrouve le verdict, même dans une autre session.
@@ -461,6 +608,10 @@ node tests/e2e/recette.mjs <fiche.json>
 
 - Traces Playwright conservées pour chaque essai en échec (`trace: 'retain-on-failure'`) dans `test-results/` :
   `npx playwright show-trace test-results/<essai>/trace.zip`.
+- « Foundry s'est arrêté au démarrage » ou `ECONNREFUSED` à la réservation, une fois : relancer le banc (deux lancements
+  simultanés peuvent se disputer un port). S'il revient, c'est un vrai échec.
+- Une commande de banc suivie d'un tube (`npm run e2e | tail`) rend le code de sortie de `tail` : un banc en échec passe
+  pour vert. `set -o pipefail`, ou rediriger vers un fichier.
 - « banc en jeu non disponible » : variables absentes, jeton refusé ou service arrêté ; rien à corriger dans le
   module.
 - « lancement du banc … en échec » : l'erreur du lanceur, sans chemin du poste (`<instances>` : le dossier des instances de
