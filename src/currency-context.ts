@@ -283,7 +283,7 @@ export function registerCurrencySetting(): void {
   const currencies = Object.entries(registry).filter(([id]) => id !== DUN);
   for (const [id, currency] of currencies) {
     const label = localize(currency.label);
-    // Le système 3.1.2 déclare des libellés sans traduction : la clé s'afficherait telle quelle.
+    // Le système 3.2.1 déclare des libellés sans traduction : la clé s'afficherait telle quelle.
     choices[id] = label === currency.label ? id.charAt(0).toUpperCase() + id.slice(1) : label;
   }
 

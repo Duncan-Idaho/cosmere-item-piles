@@ -11,7 +11,7 @@ conteneurs, marchands). Écrit de zéro ; l'intégration de Boxfriend (`boxfrien
 | Dépendance | Version | Source |
 | --- | --- | --- |
 | Foundry VTT | 13.351 (travail) ; 14.371 essayée (`verified`) | code non public : pas de lien |
-| Système `cosmere-rpg` | 3.1.2 (minimum déclaré 3.0.0) ; en 14, le portage du service (3.2.0.1), aucune release publiée ne la déclarant | `the-metalworks/cosmere-rpg`, tag `release-3.1.2` |
+| Système `cosmere-rpg` | 3.2.1 (minimum déclaré 3.0.0 ; Foundry 13 seulement), avec le Stormlight Handbook 3.1.1 (jamais la 3.1.0, qui casse sous Windows) ; en 14, le portage du service (3.2.0.1), aucune release publiée ne la déclarant | `the-metalworks/cosmere-rpg`, tag `release-3.2.1` |
 | `item-piles` | 3.4.0 (déclare 13 à 14) ; minimum déclaré 3.3.4 | `fantasycalendar/FoundryVTT-ItemPiles`, tag `3.4.0` |
 | `socketlib`, `lib-wrapper` | 1.1.4, 1.13.5.1 (requis par Item Piles) | `farling42/foundryvtt-socketlib`, `ruipin/fvtt-lib-wrapper` |
 

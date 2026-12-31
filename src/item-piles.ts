@@ -20,7 +20,7 @@ export const INTEGRATION_VERSION = '1.3.0';
 
 const NO_CURRENCY: CurrencyContext = { registry: {}, index: [], currencyId: undefined };
 
-// Repli si la détection des types échoue : les types du système 3.1.2 (`ItemType`), physiques ou non.
+// Repli si la détection des types échoue : les types du système 3.2.1 (`ItemType`), physiques ou non.
 const FALLBACK_PHYSICAL_TYPES = ['weapon', 'armor', 'equipment', 'loot'];
 const FALLBACK_OTHER_TYPES = [
   'ancestry',
