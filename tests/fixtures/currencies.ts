@@ -2,7 +2,7 @@
 // Identifiants seulement : les noms d'objets sont fictifs (en jeu, ils sont lus dans le compendium).
 import type { CurrencyRegistry, IndexEntry } from '../../src/currencies';
 
-/** Le registre tel que le système 3.1.2 le remplit : deux monnaies, l'une à deux niveaux de dénominations. */
+/** Le registre tel que le système 3.2.1 le remplit : deux monnaies, l'une à deux niveaux de dénominations. */
 export const registry = (): CurrencyRegistry => ({
   spheres: {
     label: 'SYSTEME.Monnaie.Spheres',
@@ -100,7 +100,7 @@ export const boxingsOnlyIndex = () =>
   index().filter((entry) => entry.system?.price?.currency !== 'spheres');
 
 /**
- * Une monnaie à sphères complète, comme celle du système 3.1.2 : trois tailles × dix gemmes, 30 objets
+ * Une monnaie à sphères complète, comme celle du système 3.2.1 : trois tailles × dix gemmes, 30 objets
  * pour 12 valeurs. L'image dit la gemme et la taille, comme en jeu.
  */
 export function fullSpheres(): IndexEntry[] {

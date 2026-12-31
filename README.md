@@ -50,7 +50,7 @@ Work in progress. The module (Foundry 13 and 14, system 3.x), tried in a test in
 ### Foundry 14
 
 The module installs on Foundry 13 and 14. It was tried on Foundry 14.371 with a port of the system to Foundry 14
-(3.2.0.1), with and without the official handbooks. No published release of the system declares Foundry 14 yet (3.2.0
+(3.2.0.1), with and without the official handbooks. No published release of the system declares Foundry 14 yet (3.2.1
 stops at 13): until one does, Foundry 14 is of no use to most players.
 
 ## Installation
