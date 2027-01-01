@@ -7,6 +7,14 @@ export interface SessionBanc {
   utilisateur: string;
   /** Erreurs de la console et de la page, avec leur source ; s'accumulent pendant toute la session. */
   erreurs: string[];
+  /** Avec canevas : le départ que la remise à zéro rend (suivreScene). */
+  scene?: MemoireScene;
+}
+
+/** Départ des scènes d'une session : vue et jetons pris par scène affichée ; chez le MJ, vision des jetons de chacune. */
+export interface MemoireScene {
+  vues: Record<string, { x: number; y: number; scale: number; jetons: string[] }>;
+  visions: Record<string, boolean>;
 }
 
 export interface OptionsRemise {
@@ -45,8 +53,14 @@ export function viderNotifications(page: Page): Promise<void>;
 /** Rend le message de l'échec, ou null. */
 export function remettreModuleEssai(page: Page, moduleEssai: string, options?: { limite?: number }): Promise<string | null>;
 export function remettreAZero(page: Page, options?: OptionsRemise): Promise<BilanRemise>;
+/** Sans `memoire`, relève le départ de la scène ; avec, le rend. Seulement dans une session avec canevas. */
+export function suivreScene(page: Page, memoire?: MemoireScene | null): Promise<MemoireScene>;
 export function remettreSessionsAZero(
-  mj: Pick<SessionBanc, 'page'>,
-  sessions: Iterable<Pick<SessionBanc, 'page'> & { utilisateur?: string }>,
+  mj: Pick<SessionBanc, 'page' | 'scene'>,
+  sessions: Iterable<Pick<SessionBanc, 'page' | 'scene'> & { utilisateur?: string }>,
   options?: OptionsRemise & { avertir?: (ligne: string) => void },
 ): Promise<BilanRemise>;
+/** Limite de temps d'une étape qui n'en a pas (30 s par défaut) : échoue en la nommant. */
+export function limiter<T>(etape: string, travail: Promise<T>, delai?: number): Promise<T>;
+/** Charge et décode les images, même hors de vue ; rend les adresses des illisibles. */
+export function chargerImages(page: Page, selecteur?: string): Promise<string[]>;

@@ -6,7 +6,8 @@
 // - `marque` : la marque de l'essai, à poser sur chaque document qu'il crée (marquer(donnees, marque)).
 // - `reglages.poser('module.cle', valeur)` : réglage remis à sa valeur d'avant à la fin de l'essai.
 // - remise à zéro automatique après chaque essai, par l'API : remise du module d'essai (dans chaque session), documents
-//   marqués supprimés, combats fermés, fenêtres fermées, notifications vidées, attentes de repos oubliées (repos.mjs).
+//   marqués supprimés, combats fermés, fenêtres fermées, notifications vidées, attentes de repos oubliées (repos.mjs) ;
+//   avec canevas, vue, jetons pris et vision de la scène rendus.
 //   Ni reconnexion ni rechargement.
 //
 //   import { creerFixtures } from './<dossier du kit>/fixtures.mjs';

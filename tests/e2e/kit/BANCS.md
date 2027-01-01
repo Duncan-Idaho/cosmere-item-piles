@@ -31,8 +31,17 @@ L'instance a déjà les modules du manifeste du service, dont **Cosmere Advanced
 (identifiant `cosmere-advanced-encounters`, titre « Cosmere Advanced Encounters (fork) ») et son socle
 **Cosmere Enhanced System** (`cosmere-enhanced-system`). Ne pas les télécharger : les nommer dans `modules`.
 
-- Les deux sont à leur dernière release (ni pré-version), relevée une fois par jour. Une release qui ne peut pas
-  s'activer avec le système de l'instance est remplacée par une version antérieure connue du service.
+- Les deux sont à leur dernière release (ni pré-version), relevée à chaque réservation. Une release qui ne peut pas
+  s'activer avec le système de l'instance est remplacée par une version antérieure connue du service. Relevé
+  impossible (réseau) : la version gardée est servie.
+- La mise en place échoue si un module activé déclare un minimum (`relationships.requires` ou `systems`) que la version
+  servie n'atteint pas, en Foundry 13 aussi : « dépendance sous le minimum déclaré : … ».
+- **Rafraîchissement du cache en échec** : le banc a le contenu du dernier rafraîchissement réussi, qui peut être bien
+  plus ancien que la dernière release ; un module que ce contenu n'a pas est installé à la version de repli du manifeste
+  du service, ancienne elle aussi (avec un contenu premium : sans contenu du tout, le banc qui l'exige échoue avec la
+  cause). La sortie du banc ne le signale pas, hors la version écrite ci-dessous : le **suivi** (page des bancs,
+  `cache.echecs` de `GET /etat`) dit depuis quand, la cause et la date du contenu servi. Le service réessaie au plus
+  toutes les 30 min.
 - La version servie s'écrit dans la sortie du banc (`[banc] modules actifs : …`) et se lit en jeu :
   `game.modules.get('cosmere-advanced-encounters').version`. La contrôler dans `preparer` si l'essai en exige une.
 - Un module activé entraîne ceux qu'il exige (`relationships.requires`) et que l'instance a.
@@ -229,7 +238,7 @@ si l'essai porte justement sur eux) :
 - après chaque essai, la fixture automatique, dans **chaque session ouverte**, ferme les fenêtres
   (et attend la fin des rendus et des fermetures en cours), appelle
   `game.modules.get(<module d'essai>).api.remiseAZero()` si le module d'essai l'expose (état propre au module : ce
-  qu'il garde hors des documents) et vide les notifications ; chez le MJ, elle supprime aussi tous les documents
+  qu'il garde hors des documents), rend la scène (avec canevas, voir plus bas) et vide les notifications ; chez le MJ, elle supprime aussi tous les documents
   marqués et ferme tous les combats (`toutSupprimer`, par défaut `['combats']`) ;
 - `remiseAZero()` tourne donc aussi dans la page du joueur : l'état en mémoire s'y remet à zéro, les documents et les
   réglages du monde s'y écrivent seulement `if (game.user.isGM)`. Un échec chez le joueur n'arrête pas le banc, il est
@@ -311,11 +320,16 @@ async function remiseAZero() {
 De même pour ce que les essais changent d'autre : objets modifiés ou supprimés, effets, jetons (position, disposition),
 réglages du module, pause.
 
-**La scène aussi.** Un essai qui change la vision des jetons ou de la scène, ou le zoom et la position de la vue, en
-fait échouer un suivant si `remiseAZero()` ne les rend pas.
+**La scène, avec canevas : le kit la rend.** Après chaque essai, après `remiseAZero()`, chaque session avec canevas
+retrouve la vue (position et zoom) et les jetons pris qu'elle avait à sa connexion, et le MJ rend à chaque scène sa
+vision des jetons (`tokenVision`). Rien à écrire dans le module d'essai. Une scène affichée pour la première fois en
+cours d'essai a pour départ ce qu'elle montrait à son `canvasReady`. Sans canevas, aucun effet.
+
+Reste au module d'essai : la vision portée par les jetons (`sight`, des documents : voir ci-dessus), les autres réglages
+de la scène, et revenir à la scène de départ si un essai en affiche ou en active une autre.
 
 **Ce qui reste dans les pages.** Elles ne sont pas rechargées : une fonction remplacée (`Math.random`, une méthode
-doublée) ou un gestionnaire de hook retiré par un essai le reste pour les suivants. L'état en mémoire des modules tiers reste aussi (un tiroir ouvert, un jeton pris) : `remiseAZero()` le remet. L'essai
+doublée) ou un gestionnaire de hook retiré par un essai le reste pour les suivants. L'état en mémoire des modules tiers reste aussi (un tiroir ouvert, par exemple) : `remiseAZero()` le remet. L'essai
 remet ce qu'il a remplacé dans un `finally` (ou une fixture), ou recharge la page (`page.reload()` puis `attendrePret(page)`). `repos.mjs` enveloppe les gestionnaires :
 pour en reconnaître un dans `Hooks.events`, la fonction d'origine est sous `Symbol.for('banc.repos.origine')` :
 
@@ -408,9 +422,56 @@ Un banc qui va plus vite découvre des courses. Les cas connus :
   **deux fois** dans `#chat`, et `updateMessage` ne redessine que la première copie. Désigner celle-là (`.first()`).
 - Marqueur de tour : `CONFIG.Combat.settings.turnMarker.enabled` s'est trouvé à `false` dans certaines instances (de
   façon intermittente, vu en Foundry 14, cause non cherchée). Un essai qui en dépend l'active lui-même.
-- Foundry 14, fenêtre des réglages (système Cosmere) : le premier « Enregistrer » peut demander de recharger sans que
-  rien ait changé (`cosmere-rpg.applyButtonsTo` passe de `0` à `"0"`) : répondre « Non ». La valeur ainsi écrite laisse
-  les boutons des cartes sans cible : la remettre à `0`.
+- Système Cosmere 3.2.x, boutons des cartes du chat : le réglage client `cosmere-rpg.applyButtonsTo` vaut **des mots**,
+  `SelectedOnly` (par défaut), `TargetedOnly`, `SelectedAndTargeted`, `PrioritizeSelected` ou `PrioritizeTargeted`. Un
+  nombre (`0` ou `"0"`) n'est pas converti : les boutons ne visent alors personne. Pour revenir au défaut :
+  `await game.settings.set('cosmere-rpg', 'applyButtonsTo', 'SelectedOnly')`, dans la session qui clique, puis recharger.
+- Système Cosmere, coût d'une action (fenêtre « Consume Resource ») : un coût **fixe** n'a qu'une case et le bouton
+  Continue ; le champ numérique n'existe que pour une plage. Attendre la fenêtre, puis ne remplir que le champ présent :
+
+  ```js
+  await expect(dialogue.locator('button[data-action="continue"]')).toBeVisible();
+  const montant = dialogue.locator('input[type="number"]');
+  if (await montant.count()) await montant.fill('2');
+  ```
+
+- Infobulle juste après un clic sur un onglet de la barre latérale : l'élément survolé peut recevoir l'infobulle de
+  l'onglet. Sortir la souris, attendre qu'aucune infobulle ne soit active, survoler, et recommencer le tout :
+
+  ```js
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await expect(page.locator('#tooltip.active')).toHaveCount(0, { timeout: 2_000 });
+    await element.hover();
+    await expect(page.locator('#tooltip.active')).toContainText('texte attendu', { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  ```
+
+- Ce qu'un joueur **ne doit pas lire** (jet secret, nom caché) : lire le journal affiché dans sa page, pas
+  `message.visible`, qui ne dit pas ce que la carte montre. Onglet du chat ouvert, et d'abord voir un texte qu'il doit
+  lire : sur un journal caché ou pas encore rendu, l'absence passe à tort.
+
+  ```js
+  const journal = joueur.page.locator('#chat li.chat-message:visible');
+  await expect(journal.filter({ hasText: 'texte public' })).toHaveCount(1);
+  expect((await journal.allInnerTexts()).join('\n')).not.toContain('le secret');
+  ```
+
+### Captures et étapes sans délai
+
+- Charger les images **avant** de défiler et de mesurer : une image différée (`loading="lazy"`) qui arrive pendant le
+  défilement change les hauteurs. `chargerImages(page, '<sélecteur> img')` (de `foundry.mjs`) les charge, les décode et
+  rend les adresses des illisibles.
+- `page.evaluate` et les commandes CDP (`session.send`) n'ont **aucun délai** : une étape qui ne répond pas tient le banc
+  jusqu'à la limite de l'essai, sans dire laquelle. `limiter(etape, promesse, delai)` (30 s par défaut) échoue en la
+  nommant :
+
+  ```js
+  import { chargerImages, limiter } from './kit/foundry.mjs';
+
+  expect(await limiter('images', chargerImages(page, '#carte img'))).toEqual([]);
+  const { data } = await limiter('capture', cdp.send('Page.captureScreenshot'));
+  ```
 
 ### Attente de repos
 
@@ -502,8 +563,20 @@ d'essai. Un module qui fait quelque chose de propre au joueur au démarrage ajou
 ### Essais en série dans un monde
 
 Un banc = un monde = `workers: 1`. Un long banc peut se jouer en deux moitiés simultanées
-(`--shard=1/2` et `--shard=2/2`), chacune sur sa place et dans son instance. Les essais d'un banc ne dépendent pas de leur ordre : chacun part de l'état
-préparé. Pour aller plus vite, on ne multiplie pas les workers : on retire de l'e2e ce qui n'est pas un geste réel.
+(`--shard=1/2` et `--shard=2/2`), chacune sur sa place et dans son instance. Les essais d'un banc ne dépendent pas de leur
+ordre : chacun part de l'état préparé. Mais les deux moitiés partagent le dépôt, il faut donc à chacune :
+
+- **sa copie des dossiers liés** que Foundry écrit ou que le banc reconstruit (`dist/`) : la copie `mkdtempSync` de « Mise
+  en place » suffit. Avec un dossier à nom fixe, une moitié efface celui de l'autre (`ENOTEMPTY`, `EPERM`, « modules absents
+  de l'instance ») : mettre dans son nom une variable propre à la moitié (`E2E_PART=1`, `E2E_PART=2`) ;
+- **son dossier de sortie**, que Playwright vide au départ : `--output test-results/part-1`.
+
+```
+E2E_PART=1 npx playwright test --shard=1/2 --output test-results/part-1
+E2E_PART=2 npx playwright test --shard=2/2 --output test-results/part-2
+```
+
+ Pour aller plus vite, on ne multiplie pas les workers : on retire de l'e2e ce qui n'est pas un geste réel.
 
 ### Pendant le travail et avant la PR
 
@@ -616,5 +689,6 @@ exemple), le lancer par un outil comme `tsx` (`npx tsx tests/e2e/recette.ts <fic
   module.
 - « lancement du banc … en échec » : l'erreur du lanceur, sans chemin du poste (`<instances>` : le dossier des instances de
   test). Le détail complet est dans le journal du service.
+- « dépendance sous le minimum déclaré » : le message dit le minimum exigé et la version servie.
 - « modules toujours inactifs » : le message dit la version ou la dépendance exigée ; sinon, compatibilité avec Foundry.
   Si quelques essais seulement en dépendent : `modulesFacultatifs` (« Mise en place »).

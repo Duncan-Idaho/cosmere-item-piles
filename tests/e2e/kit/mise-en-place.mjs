@@ -29,7 +29,7 @@ export async function preparerMonde(url, {
   try {
     const session = await connecter(navigateur, url, mj);
     const inactifs = await activerModules(session.page, [module, ...modules], { facultatifs: modulesFacultatifs });
-    for (const { raison } of inactifs) journal(`module facultatif inactif, le banc continue : ${raison}`);
+    for (const { raison } of inactifs) journal(`module facultatif inutilisable, le banc continue : ${raison}`);
     // Les versions servies : une dépendance suit sa dernière release, la sortie du banc dit laquelle il a essayée.
     const actifs = await session.page.evaluate(() => [...globalThis.game.modules].filter((m) => m.active).map((m) => `${m.id} ${m.version}`));
     journal(`modules actifs : ${actifs.join(', ')}`);
